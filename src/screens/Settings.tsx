@@ -73,9 +73,9 @@ export default function Settings() {
         <Card className="space-y-3">
           <p className="font-medium">AI и голос</p>
           <label className="block text-xs text-mute">Адрес Cloudflare Worker
-            <input value={workerUrl} onChange={(e) => setSetting('workerUrl', e.target.value.trim())} placeholder="https://lingva-ai.<имя>.workers.dev" className="mt-1 w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink" />
+            <input value={workerUrl} onChange={(e) => setSetting('workerUrl', e.target.value.trim())} placeholder="https://lingva-ai.karishechka2000.workers.dev (по умолчанию)" className="mt-1 w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink" />
           </label>
-          <label className="block text-xs text-mute">Токен приложения (APP_TOKEN из Worker)
+          <label className="block text-xs text-mute">Токен приложения (необязательно, если задан APP_TOKEN в Worker)
             <input type="password" value={appToken} onChange={(e) => setSetting('appToken', e.target.value.trim())} className="mt-1 w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink" />
           </label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={economy} onChange={(e) => setSetting('economy', e.target.checked)} /> Экономичный режим (самая дешёвая модель, меньше контекста)</label>

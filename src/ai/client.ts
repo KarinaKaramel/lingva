@@ -2,9 +2,12 @@ import { db, getSetting, now, setSetting, uid } from '../core/db'
 
 export interface AiConfig { workerUrl: string; appToken: string; economy: boolean }
 
+/** Karina's own Cloudflare Worker (holds the Gemini key; only this site's origin is allowed). */
+export const DEFAULT_WORKER_URL = 'https://lingva-ai.karishechka2000.workers.dev'
+
 export async function aiConfig(): Promise<AiConfig> {
   return {
-    workerUrl: (await getSetting('workerUrl', '')) as string,
+    workerUrl: ((await getSetting('workerUrl', '')) as string) || DEFAULT_WORKER_URL,
     appToken: (await getSetting('appToken', '')) as string,
     economy: (await getSetting('economy', true)) as boolean,
   }
@@ -12,7 +15,7 @@ export async function aiConfig(): Promise<AiConfig> {
 
 export async function aiAvailable() {
   const c = await aiConfig()
-  return !!c.workerUrl && !!c.appToken
+  return !!c.workerUrl
 }
 
 export class AiError extends Error {}
@@ -39,13 +42,13 @@ interface GenerateReq {
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const c = await aiConfig()
-  if (!c.workerUrl || !c.appToken) throw new AiError('AI не подключён: укажи адрес Worker и токен в Настройках → AI и голос.')
+  if (!c.workerUrl) throw new AiError('AI не подключён: укажи адрес Worker в Настройках → AI и голос.')
   await ensureConsent()
   let res: Response
   try {
     res = await fetch(c.workerUrl.replace(/\/$/, '') + path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${c.appToken}` },
+      headers: { 'content-type': 'application/json', ...(c.appToken ? { authorization: `Bearer ${c.appToken}` } : {}) },
       body: JSON.stringify(body),
     })
   } catch {
@@ -53,6 +56,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   }
   if (!res.ok) {
     const t = await res.text().catch(() => '')
+    if (t.includes('GEMINI_API_KEY is not set')) throw new AiError('В Cloudflare Worker не добавлен ключ Gemini (секрет GEMINI_API_KEY).')
     if (res.status === 429) throw new AiError('Достигнут лимит запросов Gemini. Попробуй позже или включи оплату в Google AI Studio.')
     throw new AiError(`AI-сервер ответил ошибкой ${res.status}. ${t.slice(0, 200)}`)
   }

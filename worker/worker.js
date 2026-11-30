@@ -1,6 +1,6 @@
 /**
  * lingva AI proxy — Cloudflare Worker (single file, paste into the dashboard editor or deploy with wrangler).
- * Keeps the Gemini API key on the server. Secrets: GEMINI_API_KEY, APP_TOKEN.
+ * Keeps the Gemini API key on the server. Secrets: GEMINI_API_KEY (required), APP_TOKEN (optional).
  * Vars: ALLOWED_ORIGINS (comma-separated), MODEL_LITE, MODEL_SMART, MODEL_TTS.
  */
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models'
@@ -22,7 +22,9 @@ export default {
 
     if (req.method !== 'POST') return json({ error: 'method' }, 405)
     if (origin && !allowed.includes(origin)) return json({ error: 'origin not allowed' }, 403)
-    if (!env.APP_TOKEN || req.headers.get('authorization') !== `Bearer ${env.APP_TOKEN}`) return json({ error: 'unauthorized' }, 401)
+    // APP_TOKEN is optional extra protection; without it access is limited by ALLOWED_ORIGINS (browser origin)
+    if (env.APP_TOKEN && req.headers.get('authorization') !== `Bearer ${env.APP_TOKEN}`) return json({ error: 'unauthorized' }, 401)
+    if (!env.APP_TOKEN && !allowed.includes(origin)) return json({ error: 'origin required' }, 403)
     if (Number(req.headers.get('content-length') || 0) > MAX_BODY) return json({ error: 'too large' }, 413)
     if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY is not set' }, 500)
 
