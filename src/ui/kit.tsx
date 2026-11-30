@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Lang } from '../core/types'
 import { LANG_META } from '../content/languages'
@@ -59,16 +60,18 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     return () => window.removeEventListener('keydown', k)
   }, [open, onClose])
   if (!open) return null
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="safe-bottom max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-paper p-5 shadow-xl sm:rounded-3xl">
+  // Portal to <body>: a parent with backdrop-filter (sticky header) would otherwise clip a fixed overlay.
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 sm:items-center sm:p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="safe-bottom max-h-[88dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl bg-paper p-5 shadow-xl sm:rounded-3xl">
         <div className="mb-3 flex items-center gap-2">
           <h2 className="flex-1 text-lg font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Закрыть" className="rounded-full bg-line/70 px-2.5 py-1 text-mute">✕</button>
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
