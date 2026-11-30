@@ -1,0 +1,165 @@
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db, now, type Word } from '../core/db'
+import type { Lang, WordEntry } from '../core/types'
+import { cefrLabel } from '../core/types'
+import { LANG_META } from '../content/languages'
+import { wordCard } from '../ai/prompts'
+import { aiAvailable } from '../ai/client'
+import { addCardsForWord } from '../learning/srs'
+import { speak } from '../voice/voice'
+import { Btn, Note, Pill, Sheet, Spinner } from './kit'
+
+export const wordId = (lang: Lang, lemma: string) => `${lang}|${lemma.trim().toLowerCase()}`
+
+export async function saveWord(lang: Lang, entry: WordEntry, source: Word['source'], tags: string[] = []) {
+  const id = wordId(lang, entry.lemma)
+  const prev = await db.words.get(id)
+  await db.words.put({ id, lang, lemma: entry.lemma, entry, tags: [...new Set([...(prev?.tags ?? []), ...tags])], source, createdAt: prev?.createdAt ?? now(), updatedAt: now(), deleted: false })
+  const senses = entry.senses.length ? entry.senses : [{ id: 's1', meaning: '—' }]
+  const main = senses.filter((s) => s.frequent !== false).slice(0, 2)
+  await addCardsForWord(lang, id, main.map((s) => s.id), ['recognize', 'recall', 'listen', 'context'])
+  const extra = senses.filter((s) => !main.includes(s) && s.register !== 'dated').slice(0, 3)
+  if (extra.length) await addCardsForWord(lang, id, extra.map((s) => s.id), ['recognize', 'context'])
+  return id
+}
+
+export function dictLinks(lang: Lang, w: string) {
+  const q = encodeURIComponent(w)
+  const rev = { en: 'english', de: 'german', es: 'spanish', pl: 'polish', ar: 'arabic' }[lang]
+  const links = [
+    { label: 'Wiktionary', url: `https://en.wiktionary.org/wiki/${q}` },
+    { label: 'Reverso Context', url: `https://context.reverso.net/translation/${rev}-russian/${q}` },
+  ]
+  if (lang === 'en') links.push({ label: 'Cambridge', url: `https://dictionary.cambridge.org/dictionary/english/${q}` })
+  if (lang === 'de') links.push({ label: 'DWDS', url: `https://www.dwds.de/wb/${q}` })
+  if (lang === 'es') links.push({ label: 'RAE', url: `https://dle.rae.es/${q}` })
+  if (lang === 'pl') links.push({ label: 'SJP PWN', url: `https://sjp.pwn.pl/szukaj/${q}.html` })
+  if (lang === 'ar') links.push({ label: 'Almaany', url: `https://www.almaany.com/ar/dict/ar-en/${q}/` })
+  return links
+}
+
+/** Splits target-language text into tappable words; tap opens the word card without leaving the lesson. */
+export function WordText({ text, lang, className = '', unknown = false }: { text: string; lang: Lang; className?: string; unknown?: boolean }) {
+  const [sel, setSel] = useState<{ w: string; ctx: string } | null>(null)
+  const rtl = LANG_META[lang].dir === 'rtl'
+  const known = useLiveQuery(() => db.words.where('lang').equals(lang).primaryKeys(), [lang], [] as string[])
+  const parts = text.split(/(\s+|[.,!?¿¡;:«»"()—–]+)/)
+  return (
+    <>
+      <span dir={rtl ? 'rtl' : undefined} className={`${rtl ? 'ar' : ''} ${className}`}>
+        {parts.map((p, i) => /[\p{L}\p{M}'’-]/u.test(p) && !/^\s+$/.test(p)
+          ? <span key={i} onClick={(e) => { e.stopPropagation(); setSel({ w: p.replace(/^[-'’]+|[-'’]+$/g, ''), ctx: text }) }}
+              className={`cursor-pointer rounded px-px hover:bg-accent-soft ${known.includes(wordId(lang, p)) ? 'underline decoration-good/50 decoration-dotted' : unknown ? 'bg-warn/15' : ''}`}>{p}</span>
+          : <span key={i}>{p}</span>)}
+      </span>
+      {sel && <WordSheet lang={lang} word={sel.w} context={sel.ctx} onClose={() => setSel(null)} />}
+    </>
+  )
+}
+
+export function WordSheet({ lang, word, context, onClose }: { lang: Lang; word: string; context?: string; onClose: () => void }) {
+  const saved = useLiveQuery(() => db.words.get(wordId(lang, word)), [lang, word])
+  const [entry, setEntry] = useState<WordEntry | null>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'noai' | 'error'>('idle')
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (saved) { setEntry(saved.entry); return }
+    let alive = true
+    ;(async () => {
+      if (!(await aiAvailable())) { if (alive) setState('noai'); return }
+      setState('loading')
+      try { const e = await wordCard(lang, word, context); if (alive) { setEntry(e); setState('idle') } }
+      catch (e) { if (alive) { setErr((e as Error).message); setState('error') } }
+    })()
+    return () => { alive = false }
+  }, [saved, lang, word, context])
+
+  return (
+    <Sheet open onClose={onClose} title={entry?.lemma ?? word}>
+      {state === 'loading' && <Spinner label="Составляю карточку слова…" />}
+      {state === 'error' && <Note tone="bad">{err}</Note>}
+      {state === 'noai' && !entry && <ManualWord lang={lang} word={word} onSaved={onClose} />}
+      {entry && <WordEntryView lang={lang} e={entry} />}
+      {entry && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {saved ? <Pill tone="good">В словаре · на повторении</Pill> : <Btn onClick={() => saveWord(lang, entry, 'lesson')}>Сохранить в словарь</Btn>}
+        </div>
+      )}
+      <div className="mt-4 flex flex-wrap gap-3 text-sm">
+        {dictLinks(lang, entry?.lemma ?? word).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="text-accent underline">{l.label}</a>)}
+      </div>
+    </Sheet>
+  )
+}
+
+export function WordEntryView({ lang, e }: { lang: Lang; e: WordEntry }) {
+  const rtl = LANG_META[lang].dir === 'rtl'
+  const profile = useLiveQuery(() => db.profiles.get(lang), [lang])
+  const frequent = e.senses.filter((s) => s.frequent !== false)
+  const rare = e.senses.filter((s) => s.frequent === false)
+  return (
+    <div className="space-y-3 text-[15px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span dir={rtl ? 'rtl' : undefined} className={`text-2xl font-semibold ${rtl ? 'ar' : ''}`}>{e.lemma}</span>
+        <button onClick={() => speak(e.lemma, lang)} className="rounded-full bg-accent-soft px-2.5 py-1 text-accent" aria-label="Озвучить">▶︎</button>
+        {e.ipa && <span className="text-mute">/{e.ipa.replace(/^\/|\/$/g, '')}/</span>}
+        {e.translit && (profile?.translit ?? true) && <span className="text-mute italic">{e.translit}</span>}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {e.pos && <Pill>{e.pos}</Pill>}
+        {e.cefr && <Pill tone="accent">{cefrLabel(e.cefr)}</Pill>}
+        {e.frequency && <Pill>частотность: {e.frequency}</Pill>}
+        {e.aiGenerated && <Pill tone="warn">составлено AI — проверяй по ссылкам</Pill>}
+      </div>
+      {e.forms && <p className="text-sm text-mute">Формы: {e.forms}{e.stress ? ` · ударение: ${e.stress}` : ''}</p>}
+      <ol className="space-y-2">
+        {frequent.map((s, i) => (
+          <li key={s.id} className="rounded-xl bg-card p-3">
+            <div className="flex gap-2"><span className="text-mute">{i + 1}.</span><div className="flex-1">
+              <span className="font-medium">{s.meaning}</span>
+              {s.register && <span className="ml-2 text-xs text-mute">{s.register}</span>}
+              {s.examples?.map((x, j) => <p key={j} className="mt-1 text-sm"><span dir={rtl ? 'rtl' : undefined}>{x.t}</span> <span className="text-mute">— {x.tr}</span></p>)}
+              {!!s.collocations?.length && <p className="mt-1 text-xs text-mute">Сочетания: {s.collocations.join(', ')}</p>}
+            </div></div>
+          </li>
+        ))}
+      </ol>
+      {!!rare.length && <details className="text-sm"><summary className="cursor-pointer text-mute">Редкие и устаревшие значения ({rare.length})</summary>{rare.map((s) => <p key={s.id} className="mt-1">• {s.meaning} <span className="text-mute">{s.register}</span></p>)}</details>}
+      {!!e.idioms?.length && <Section t="Устойчивые выражения">{e.idioms.map((x, i) => <p key={i}>{x.t} — <span className="text-mute">{x.tr}</span></p>)}</Section>}
+      {!!e.synonyms?.length && <Section t="Синонимы и разница">{e.synonyms.map((x, i) => <p key={i}><b>{x.w}</b> — {x.diff}</p>)}</Section>}
+      {!!e.antonyms?.length && <Section t="Антонимы"><p>{e.antonyms.join(', ')}</p></Section>}
+      {!!e.family?.length && <Section t="Однокоренные"><p>{e.family.join(', ')}</p></Section>}
+      {e.government && <Section t="Управление"><p>{e.government}</p></Section>}
+      {!!e.mistakes?.length && <Section t="Типичные ошибки">{e.mistakes.map((m, i) => <p key={i}>• {m}</p>)}</Section>}
+      {e.regional && <Section t="Региональные и стилистические особенности"><p>{e.regional}</p></Section>}
+      {!!e.sources?.length && <p className="text-xs text-mute">Источники: {e.sources.join(', ')}</p>}
+    </div>
+  )
+}
+
+const Section = ({ t, children }: { t: string; children: React.ReactNode }) => (
+  <div><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-mute">{t}</p><div className="space-y-0.5 text-sm">{children}</div></div>
+)
+
+export function ManualWord({ lang, word = '', onSaved }: { lang: Lang; word?: string; onSaved?: () => void }) {
+  const [w, setW] = useState(word)
+  const [tr, setTr] = useState('')
+  const [ex, setEx] = useState('')
+  const [tags, setTags] = useState('')
+  return (
+    <div className="space-y-2">
+      <Note>AI не подключён — добавь слово вручную или открой словари по ссылкам ниже.</Note>
+      <input className="w-full rounded-xl border border-line bg-card px-3 py-2" placeholder="Слово" value={w} onChange={(e) => setW(e.target.value)} dir={LANG_META[lang].dir} />
+      <input className="w-full rounded-xl border border-line bg-card px-3 py-2" placeholder="Значение(я) через ;" value={tr} onChange={(e) => setTr(e.target.value)} />
+      <input className="w-full rounded-xl border border-line bg-card px-3 py-2" placeholder="Пример (необязательно)" value={ex} onChange={(e) => setEx(e.target.value)} />
+      <input className="w-full rounded-xl border border-line bg-card px-3 py-2" placeholder="Теги через запятую" value={tags} onChange={(e) => setTags(e.target.value)} />
+      <Btn disabled={!w.trim() || !tr.trim()} onClick={async () => {
+        const senses = tr.split(';').map((m, i) => ({ id: `s${i + 1}`, meaning: m.trim(), frequent: true, examples: i === 0 && ex ? [{ t: ex, tr: '' }] : [] })).filter((s) => s.meaning)
+        await saveWord(lang, { lemma: w.trim(), senses }, 'manual', tags.split(',').map((t) => t.trim()).filter(Boolean))
+        onSaved?.()
+      }}>Сохранить</Btn>
+    </div>
+  )
+}

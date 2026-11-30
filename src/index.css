@@ -1,0 +1,64 @@
+@import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-paper: #f7f6f3;
+  --color-card: #ffffff;
+  --color-ink: #1b1c1f;
+  --color-mute: #6b6f76;
+  --color-line: #e7e4de;
+  --color-accent: #1f3a5f;
+  --color-accent-soft: #e6edf6;
+  --color-good: #2e7d5b;
+  --color-warn: #b7791f;
+  --color-bad: #c0392b;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Noto Sans', 'Geeza Pro', 'Noto Naskh Arabic', sans-serif;
+  --font-serif: 'New York', 'Iowan Old Style', Georgia, serif;
+}
+
+:root { color-scheme: light; }
+.dark {
+  color-scheme: dark;
+  --color-paper: #141518;
+  --color-card: #1d1f23;
+  --color-ink: #ecebe7;
+  --color-mute: #9a9ea6;
+  --color-line: #2c2f35;
+  --color-accent: #9cc0f0;
+  --color-accent-soft: #23324a;
+}
+
+html, body, #root { min-height: 100%; }
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+input, textarea, select { font-size: 16px; } /* prevents iOS zoom on focus */
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem); }
+[dir='rtl'] { font-size: 1.15em; line-height: 1.9; }
+.ar { font-size: 1.25em; line-height: 2; }
+
+.md h1 { font-family: var(--font-serif); font-size: 1.35rem; font-weight: 600; margin: 0.2rem 0 0.6rem; }
+.md h2 { font-size: 1.05rem; font-weight: 650; margin: 1.1rem 0 0.4rem; }
+.md h3 { font-weight: 600; margin: 0.8rem 0 0.3rem; }
+.md p { margin: 0.45rem 0; line-height: 1.6; }
+.md ul, .md ol { margin: 0.4rem 0 0.4rem 1.2rem; line-height: 1.55; }
+.md ul { list-style: disc; } .md ol { list-style: decimal; }
+.md li { margin: 0.15rem 0; }
+.md blockquote { border-left: 3px solid var(--color-accent); background: var(--color-accent-soft); padding: 0.5rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
+.md table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin: 0.5rem 0; display: block; overflow-x: auto; }
+.md th, .md td { border-bottom: 1px solid var(--color-line); padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+.md th { font-weight: 600; color: var(--color-mute); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.02em; }
+.md code { background: var(--color-accent-soft); padding: 0 0.25rem; border-radius: 0.25rem; font-size: 0.9em; }
+.md del { opacity: 0.6; }
+
+@media print {
+  nav, header, .no-print { display: none !important; }
+  body { background: white; color: black; }
+  .print-only { display: block !important; }
+}
