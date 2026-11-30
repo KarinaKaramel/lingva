@@ -60,7 +60,7 @@ async function callGemini(env, model, payload) {
 }
 
 async function generate(env, b) {
-  const model = b.tier === 'smart' ? (env.MODEL_SMART || 'gemini-3.1-flash-lite') : (env.MODEL_LITE || 'gemini-2.5-flash-lite')
+  const model = b.tier === 'smart' ? (env.MODEL_SMART || 'gemini-3.1-flash-lite') : (env.MODEL_LITE || 'gemini-3.1-flash-lite')
   const userParts = [{ text: String(b.prompt || '') }]
   if (b.audio && b.audio.data) userParts.push({ inlineData: { mimeType: b.audio.mime || 'audio/wav', data: b.audio.data } })
   const contents = [
@@ -78,7 +78,7 @@ async function generate(env, b) {
 }
 
 async function tts(env, b) {
-  const model = env.MODEL_TTS || 'gemini-2.5-flash-preview-tts'
+  const model = env.MODEL_TTS || 'gemini-3.1-flash-tts-preview'
   const data = await callGemini(env, model, {
     contents: [{ parts: [{ text: String(b.text || '').slice(0, 2000) }] }],
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: b.voiceName || 'Kore' } } } },
