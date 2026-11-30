@@ -140,3 +140,18 @@ describe('diagnosis: skipped sections count as 0', () => {
     expect(r.overall).not.toBe('B1')
   })
 })
+
+import { rankVoices, voiceQuality } from '../voice/voice'
+
+describe('voice choice', () => {
+  const v = (name: string, lang: string, extra: Partial<SpeechSynthesisVoice> = {}) => ({ name, lang, voiceURI: `com.apple.voice.${name}`, localService: true, default: false, ...extra }) as SpeechSynthesisVoice
+  it('prefers premium/enhanced voices and never picks novelty ones', () => {
+    const list = [v('Albert', 'en-US'), v('Fred', 'en-US'), v('Samantha', 'en-US'), v('Ava (Premium)', 'en-US'), v('Zoe (Enhanced)', 'en-US')]
+    expect(rankVoices(list, 'en-US')[0].name).toBe('Ava (Premium)')
+    expect(voiceQuality(v('Albert', 'en-US'))).toBe('novelty')
+  })
+  it('understands Russian iOS labels and prefers the chosen region', () => {
+    const list = [v('Mónica', 'es-ES'), v('Paulina (улучшенный)', 'es-MX'), v('Mónica (улучшенный)', 'es-ES')]
+    expect(rankVoices(list, 'es-ES')[0].name).toBe('Mónica (улучшенный)')
+  })
+})

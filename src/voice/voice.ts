@@ -21,13 +21,34 @@ export async function voicesFor(lang: Lang) {
   return all.filter((v) => v.lang.toLowerCase().startsWith(lang))
 }
 
-async function bcp47(lang: Lang) {
+export async function bcp47(lang: Lang) {
   const p = await db.profiles.get(lang)
   const meta = LANG_META[lang]
   return meta.variants.find((v) => v.id === p?.variant)?.tts ?? meta.tts
 }
 
 export const ttsSupported = () => typeof speechSynthesis !== 'undefined'
+
+// Novelty / legacy robotic voices shipped with macOS & iOS — never pick them automatically.
+const NOVELTY = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley|fred|junior|kathy|ralph)\b/i
+
+export type VoiceQuality = 'premium' | 'enhanced' | 'online' | 'standard' | 'novelty'
+export function voiceQuality(v: Pick<SpeechSynthesisVoice, 'name' | 'voiceURI' | 'localService'>): VoiceQuality {
+  const id = `${v.name} ${v.voiceURI}`
+  if (NOVELTY.test(v.name)) return 'novelty'
+  if (/premium|высок|високої|natural|neural/i.test(id)) return 'premium'
+  if (/enhanced|улучш|покращ|siri/i.test(id)) return 'enhanced'
+  if (/google|microsoft.*online/i.test(id) || v.localService === false) return 'online'
+  return 'standard'
+}
+const QUALITY_SCORE: Record<VoiceQuality, number> = { premium: 40, enhanced: 30, online: 25, standard: 10, novelty: -100 }
+export const QUALITY_LABEL: Record<VoiceQuality, string> = { premium: 'высокое качество', enhanced: 'улучшенный', online: 'онлайн', standard: 'обычный', novelty: 'игрушечный' }
+
+/** Best available free device/browser voice: quality first, then exact region (en-GB vs en-US). */
+export function rankVoices(voices: SpeechSynthesisVoice[], code: string) {
+  const score = (v: SpeechSynthesisVoice) => QUALITY_SCORE[voiceQuality(v)] + (v.lang.replace('_', '-').toLowerCase() === code.toLowerCase() ? 5 : 0) + (v.default ? 1 : 0)
+  return [...voices].sort((a, b) => score(b) - score(a))
+}
 
 const audioCache = new Map<string, string>()
 let currentAudio: HTMLAudioElement | null = null
@@ -58,7 +79,7 @@ export async function speak(text: string, lang: Lang, rate?: number) {
   const u = new SpeechSynthesisUtterance(text)
   u.lang = code
   u.rate = r
-  u.voice = voices.find((v) => v.voiceURI === preferred) ?? voices.find((v) => v.lang === code) ?? voices[0] ?? null
+  u.voice = voices.find((v) => v.voiceURI === preferred) ?? rankVoices(voices, code)[0] ?? null
   await new Promise<void>((res) => { u.onend = () => res(); u.onerror = () => res(); speechSynthesis.speak(u) })
 }
 

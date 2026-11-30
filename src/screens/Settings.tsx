@@ -5,7 +5,7 @@ import { db, getSetting, setSetting } from '../core/db'
 import { downloadJson, exportAll, googleClientId, mergeBackup, signIn, signOut, syncNow, type Backup } from '../core/sync'
 import { estimateCost } from '../ai/client'
 import { LANG_META } from '../content/languages'
-import { voicesFor, speak, ttsSupported, browserSttSupported, recorderSupported } from '../voice/voice'
+import { voicesFor, speak, ttsSupported, browserSttSupported, recorderSupported, rankVoices, voiceQuality, bcp47, QUALITY_LABEL, type VoiceQuality } from '../voice/voice'
 import type { SpeechSynthesisVoiceLite } from './settingsTypes'
 import { Btn, Card, Header, Note, Page, Seg } from '../ui/kit'
 
@@ -81,9 +81,10 @@ export default function Settings() {
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={economy} onChange={(e) => setSetting('economy', e.target.checked)} /> Экономичный режим (самая дешёвая модель, меньше контекста)</label>
           <p className="text-xs text-mute">Ключ Gemini хранится только в секретах Worker, не в приложении. В этом месяце: {usage.calls} запросов, ≈{(usage.in / 1000).toFixed(0)}k/{(usage.out / 1000).toFixed(0)}k токенов, ≈${estimateCost(usage).toFixed(3)} по прайсу платного уровня.</p>
           {consent && <Btn variant="ghost" onClick={() => setSetting('aiConsent', false)}>Отозвать согласие на отправку данных в AI</Btn>}
-          <div><p className="mb-1 text-xs text-mute">Озвучка</p><Seg value={ttsEngine} onChange={(v) => setSetting('ttsEngine', v)} options={[{ v: 'browser', l: 'Голоса устройства (бесплатно)' }, { v: 'gemini', l: 'Gemini TTS (~$0.015/мин)' }]} /></div>
+          <div><p className="mb-1 text-xs text-mute">Озвучка</p><Seg value={ttsEngine} onChange={(v) => setSetting('ttsEngine', v)} options={[{ v: 'browser', l: 'Голоса устройства (бесплатно)' }, { v: 'gemini', l: 'Gemini TTS (платно, ~10 фраз/день бесплатно)' }]} /></div>
           <div><p className="mb-1 text-xs text-mute">Скорость речи</p><Seg value={String(rate)} onChange={(v) => setSetting('ttsRate', Number(v))} options={['0.75', '0.85', '0.95', '1.1'].map((x) => ({ v: x, l: `${x}×` }))} /></div>
           {active.map((p) => <VoicePick key={p.lang} lang={p.lang} />)}
+          <VoiceHelp />
           <p className="text-xs text-mute">Этот браузер: озвучка {ttsSupported() ? 'есть' : 'нет'} · распознавание {browserSttSupported() ? 'есть' : 'нет'} · запись {recorderSupported() ? 'есть' : 'нет'}. Аудиозаписи не сохраняются на устройстве и в облаке.</p>
         </Card>
 
@@ -117,18 +118,52 @@ export default function Settings() {
 }
 
 function VoicePick({ lang }: { lang: import('../core/types').Lang }) {
-  const [voices, setVoices] = useState<SpeechSynthesisVoiceLite[]>([])
+  const [voices, setVoices] = useState<(SpeechSynthesisVoiceLite & { q: VoiceQuality })[]>([])
   const cur = useLiveQuery(() => getSetting(`voice:${lang}`, ''), [lang], '')
-  useEffect(() => { voicesFor(lang).then((v) => setVoices(v.map((x) => ({ voiceURI: x.voiceURI, name: x.name, lang: x.lang })))) }, [lang])
+  useEffect(() => {
+    (async () => {
+      const code = await bcp47(lang)
+      const ranked = rankVoices(await voicesFor(lang), code).filter((v) => voiceQuality(v) !== 'novelty')
+      setVoices(ranked.map((x) => ({ voiceURI: x.voiceURI, name: x.name, lang: x.lang, q: voiceQuality(x) })))
+    })()
+  }, [lang])
+  const best = voices[0]
+  const weak = !best || best.q === 'standard'
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="w-24">{LANG_META[lang].name}</span>
-      {voices.length ? (
-        <select value={cur} onChange={(e) => setSetting(`voice:${lang}`, e.target.value)} className="min-w-0 flex-1 rounded-xl border border-line bg-card px-2 py-1.5">
-          <option value="">По умолчанию</option>{voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
-        </select>
-      ) : <span className="flex-1 text-xs text-warn">нет голоса в системе — установи в настройках устройства</span>}
-      <button className="text-accent" onClick={() => speak(LANG_META[lang].native, lang)}>▶︎</button>
+    <div className="space-y-1 text-sm">
+      <div className="flex items-center gap-2">
+        <span className="w-24">{LANG_META[lang].name}</span>
+        {voices.length ? (
+          <select value={cur} onChange={(e) => setSetting(`voice:${lang}`, e.target.value)} className="min-w-0 flex-1 rounded-xl border border-line bg-card px-2 py-1.5">
+            <option value="">Авто: {best?.name} ({QUALITY_LABEL[best!.q]})</option>
+            {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} · {v.lang} · {QUALITY_LABEL[v.q]}</option>)}
+          </select>
+        ) : <span className="flex-1 text-xs text-warn">нет голоса в системе — установи в настройках устройства</span>}
+        <button className="text-accent" aria-label="Прослушать" onClick={() => speak(SAMPLE[lang], lang)}>▶︎</button>
+      </div>
+      {weak && <p className="pl-26 text-xs text-warn">Есть только обычный голос — скачай голос «высокого качества» (инструкция ниже), он бесплатный.</p>}
     </div>
+  )
+}
+
+const SAMPLE: Record<string, string> = {
+  en: 'Hi! I have been learning English for a while, and it is getting easier.',
+  de: 'Hallo! Ich lerne seit einiger Zeit Deutsch, und es wird immer leichter.',
+  es: '¡Hola! Llevo un tiempo aprendiendo español y cada vez me resulta más fácil.',
+  pl: 'Cześć! Uczę się polskiego od jakiegoś czasu i jest coraz łatwiej.',
+  ar: 'مرحبا! أتعلم اللغة العربية منذ فترة، وأصبحت أسهل.',
+}
+
+function VoiceHelp() {
+  return (
+    <details className="rounded-xl bg-accent-soft p-3 text-sm">
+      <summary className="cursor-pointer font-medium">Как сделать голос естественным бесплатно</summary>
+      <div className="mt-2 space-y-2">
+        <p><b>iPhone:</b> Настройки → Универсальный доступ → Устный контент → Голоса → выбери язык (English, Deutsch, Español, Polski, العربية) → скачай голоса с пометкой «высокое качество» или «улучшенный». Они бесплатные и работают без интернета.</p>
+        <p><b>Mac:</b> Системные настройки → Универсальный доступ → Устный контент → Системный голос → «Управлять голосами…» → отметь голоса «высокого качества» нужных языков.</p>
+        <p><b>Chrome на Mac:</b> онлайн-голоса Google (например «Google Deutsch») тоже бесплатны и звучат естественно.</p>
+        <p>После скачивания перезапусти приложение — lingva сама выберет лучший голос для каждого языка (режим «Авто»).</p>
+      </div>
+    </details>
   )
 }
