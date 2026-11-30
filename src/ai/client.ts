@@ -44,20 +44,27 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   const c = await aiConfig()
   if (!c.workerUrl) throw new AiError('AI не подключён: укажи адрес Worker в Настройках → AI и голос.')
   await ensureConsent()
-  let res: Response
-  try {
-    res = await fetch(c.workerUrl.replace(/\/$/, '') + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(c.appToken ? { authorization: `Bearer ${c.appToken}` } : {}) },
-      body: JSON.stringify(body),
-    })
-  } catch {
-    throw new AiError('Нет связи с AI-сервером. Проверь интернет.')
+  let res: Response | undefined
+  // the worker already falls back between models; one more client retry covers short overload spikes
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch(c.workerUrl.replace(/\/$/, '') + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(c.appToken ? { authorization: `Bearer ${c.appToken}` } : {}) },
+        body: JSON.stringify(body),
+      })
+    } catch {
+      throw new AiError('Нет связи с AI-сервером. Проверь интернет.')
+    }
+    if (res.status !== 502 || attempt === 1) break
+    await new Promise((r) => setTimeout(r, 1500))
   }
+  if (!res) throw new AiError('Нет связи с AI-сервером.')
   if (!res.ok) {
     const t = await res.text().catch(() => '')
     if (t.includes('GEMINI_API_KEY is not set')) throw new AiError('В Cloudflare Worker не добавлен ключ Gemini (секрет GEMINI_API_KEY).')
     if (res.status === 429) throw new AiError('Достигнут лимит запросов Gemini. Попробуй позже или включи оплату в Google AI Studio.')
+    if (t.includes(' 503') || t.includes('high demand')) throw new AiError('Серверы Gemini сейчас перегружены. Попробуй ещё раз через минуту.')
     throw new AiError(`AI-сервер ответил ошибкой ${res.status}. ${t.slice(0, 200)}`)
   }
   return res.json() as Promise<T>
@@ -105,6 +112,7 @@ async function trackUsage(u?: { in: number; out: number }, model?: string) {
 export const PRICE: Record<string, [number, number]> = {
   'gemini-2.5-flash-lite': [0.1, 0.4],
   'gemini-3.1-flash-lite': [0.25, 1.5],
+  'gemini-3.5-flash-lite': [0.3, 2.5],
   'gemini-3-flash-preview': [0.5, 3],
 }
 export function estimateCost(u: { in: number; out: number; model: string }) {

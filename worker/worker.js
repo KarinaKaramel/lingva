@@ -1,10 +1,11 @@
 /**
  * lingva AI proxy — Cloudflare Worker (single file, paste into the dashboard editor or deploy with wrangler).
  * Keeps the Gemini API key on the server. Secrets: GEMINI_API_KEY (required), APP_TOKEN (optional).
- * Vars: ALLOWED_ORIGINS (comma-separated), MODEL_LITE, MODEL_SMART, MODEL_TTS.
+ * Vars: ALLOWED_ORIGINS (comma-separated), MODEL_LITE, MODEL_SMART, MODEL_TTS (each may be a comma-separated fallback list).
  */
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models'
 const WIKT_LANG = { en: 'English', de: 'German', es: 'Spanish', pl: 'Polish', ar: 'Arabic' }
+const DEFAULT_MODELS = 'gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3-flash-preview'
 const MAX_BODY = 8 * 1024 * 1024 // audio up to ~4 min of 16 kHz WAV
 
 export default {
@@ -44,7 +45,12 @@ export default {
   },
 }
 
-async function callGemini(env, model, payload) {
+// Models that recently answered 503/429/404 are skipped for a few minutes (per worker instance).
+const cooldown = new Map()
+const COOLDOWN_MS = 5 * 60 * 1000
+const RETRYABLE = new Set([404, 429, 500, 503, 504])
+
+async function callGeminiOnce(env, model, payload) {
   const r = await fetch(`${GEMINI}/${model}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
@@ -52,34 +58,59 @@ async function callGemini(env, model, payload) {
   })
   if (!r.ok) {
     const t = await r.text()
-    const err = new Error(`Gemini ${r.status}: ${t.slice(0, 300)}`)
+    const err = new Error(`Gemini ${r.status} (${model}): ${t.slice(0, 300)}`)
     err.status = r.status === 429 ? 429 : 502
+    err.retryable = RETRYABLE.has(r.status)
     throw err
   }
   return r.json()
 }
 
+/** Tries models in order (comma-separated list); overloaded ones fall back to the next. */
+async function callGemini(env, models, payload) {
+  const list = String(models).split(',').map((m) => m.trim()).filter(Boolean)
+  const now = Date.now()
+  const fresh = list.filter((m) => !(cooldown.get(m) > now))
+  const order = fresh.length ? fresh : list
+  let lastErr
+  for (const model of order) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const data = await callGeminiOnce(env, model, payload)
+        data.__model = model
+        return data
+      } catch (e) {
+        lastErr = e
+        if (!e.retryable) throw e
+        if (attempt === 0 && !String(e.message).includes(' 404 ')) await new Promise((r) => setTimeout(r, 600))
+        else break
+      }
+    }
+    cooldown.set(model, Date.now() + COOLDOWN_MS)
+  }
+  throw lastErr
+}
+
 async function generate(env, b) {
-  const model = b.tier === 'smart' ? (env.MODEL_SMART || 'gemini-3.1-flash-lite') : (env.MODEL_LITE || 'gemini-3.1-flash-lite')
+  const models = b.tier === 'smart' ? (env.MODEL_SMART || DEFAULT_MODELS) : (env.MODEL_LITE || DEFAULT_MODELS)
   const userParts = [{ text: String(b.prompt || '') }]
   if (b.audio && b.audio.data) userParts.push({ inlineData: { mimeType: b.audio.mime || 'audio/wav', data: b.audio.data } })
   const contents = [
     ...(Array.isArray(b.history) ? b.history.slice(-12) : []).map((h) => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: String(h.text || '') }] })),
     { role: 'user', parts: userParts },
   ]
-  const data = await callGemini(env, model, {
+  const data = await callGemini(env, models, {
     systemInstruction: b.system ? { parts: [{ text: String(b.system) }] } : undefined,
     contents,
     generationConfig: { temperature: b.json ? 0.4 : 0.7, responseMimeType: b.json ? 'application/json' : 'text/plain', maxOutputTokens: 8192 },
   })
   const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('')
   const u = data.usageMetadata || {}
-  return { text, model, usage: { in: u.promptTokenCount || 0, out: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } }
+  return { text, model: data.__model, usage: { in: u.promptTokenCount || 0, out: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } }
 }
 
 async function tts(env, b) {
-  const model = env.MODEL_TTS || 'gemini-3.1-flash-tts-preview'
-  const data = await callGemini(env, model, {
+  const data = await callGemini(env, env.MODEL_TTS || 'gemini-3.1-flash-tts-preview,gemini-2.5-flash-preview-tts', {
     contents: [{ parts: [{ text: String(b.text || '').slice(0, 2000) }] }],
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: b.voiceName || 'Kore' } } } },
   })
