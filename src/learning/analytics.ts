@@ -1,4 +1,4 @@
-import { db, now, type Attempt, type Profile, type Session } from '../core/db'
+import { db, now, profileTracks, type Attempt, type Profile, type Session } from '../core/db'
 import type { Lang, Skill } from '../core/types'
 import { CURRICULA } from '../content'
 import { isMastered, nextTopic } from './progress'
@@ -119,7 +119,7 @@ export async function gatherSignal(p: Profile): Promise<LangSignal> {
     lang: p.lang, priority: p.priority, current: p.overall, target: p.target, due: s.due, avgR: s.avgR,
     daysIdle: s.lastSession ? Math.floor((now() - s.lastSession) / DAY) : 0,
     errorRate: s.errorRate, retentionChecks: s.retentionChecks, weakestSkill: skills[0]?.skill,
-    hasDiagnostic: diag > 0, nextTopicTitle: next?.title,
+    hasDiagnostic: diag > 0, nextTopicTitle: next?.title, tracks: profileTracks(p),
     sessionFatigueMin: fatigueMinute(s.attempts, s.sessions),
   }
 }

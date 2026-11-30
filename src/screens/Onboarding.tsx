@@ -14,7 +14,7 @@ export const TRACKS: { v: Track; l: string }[] = [
   { v: 'professional', l: 'Профессиональный' }, { v: 'exam', l: 'Подготовка к экзамену' }, { v: 'gaps', l: 'Грамматические пробелы' },
 ]
 
-interface Choice { self: Cefr; target: Cefr; priority: 1 | 2 | 3 | 4 | 5; track: Track; variant?: string }
+interface Choice { self: Cefr; target: Cefr; priority: 1 | 2 | 3 | 4 | 5; tracks: Track[]; variant?: string }
 
 export default function Onboarding() {
   const nav = useNavigate()
@@ -27,7 +27,7 @@ export default function Onboarding() {
   const toggle = (l: Lang) => setChosen((c) => {
     const n = { ...c }
     if (n[l]) delete n[l]
-    else n[l] = { self: 'PreA1', target: 'B2', priority: 3, track: 'full', variant: LANG_META[l].variants[0].id }
+    else n[l] = { self: 'PreA1', target: 'B2', priority: 3, tracks: ['full'], variant: LANG_META[l].variants[0].id }
     return n
   })
   const upd = (l: Lang, p: Partial<Choice>) => setChosen((c) => ({ ...c, [l]: { ...c[l]!, ...p } }))
@@ -35,7 +35,7 @@ export default function Onboarding() {
   const finish = async () => {
     for (const l of langs) {
       const c = chosen[l]!
-      await createProfile(l, { priority: c.priority, target: c.target, track: c.track, variant: c.variant, overall: undefined, skills: {}, selfLevel: c.self })
+      await createProfile(l, { priority: c.priority, target: c.target, track: c.tracks[0], tracks: c.tracks, variant: c.variant, overall: undefined, skills: {}, selfLevel: c.self })
     }
     await setSetting('minutesPerDay', minutes)
     await setSetting('studyDays', [0, 1, 2, 3, 4, 5, 6])
@@ -73,7 +73,7 @@ export default function Onboarding() {
                 <Field label="Как оцениваешь свой уровень сейчас?"><Seg value={c.self} onChange={(v) => upd(l, { self: v })} options={CEFR.map((x) => ({ v: x, l: cefrLabel(x) }))} /></Field>
                 <Field label="Цель"><Seg value={c.target} onChange={(v) => upd(l, { target: v })} options={CEFR.slice(1).map((x) => ({ v: x, l: cefrLabel(x) }))} /></Field>
                 <Field label="Приоритет"><Seg value={String(c.priority) as '1'} onChange={(v) => upd(l, { priority: Number(v) as 1 })} options={['1', '2', '3', '4', '5'].map((x) => ({ v: x as '1', l: x }))} /></Field>
-                <Field label="Траектория"><select value={c.track} onChange={(e) => upd(l, { track: e.target.value as Track })} className="w-full rounded-xl border border-line bg-card px-3 py-2">{TRACKS.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select></Field>
+                <Field label="Траектории (можно несколько)"><TrackPicker value={c.tracks} onChange={(v) => upd(l, { tracks: v })} /></Field>
                 {LANG_META[l].variants.length > 1 && <Field label="Вариант языка"><select value={c.variant} onChange={(e) => upd(l, { variant: e.target.value })} className="w-full rounded-xl border border-line bg-card px-3 py-2">{LANG_META[l].variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</select></Field>}
               </Card>
             )
@@ -95,5 +95,26 @@ export default function Onboarding() {
 }
 
 export const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <label className="block space-y-1"><span className="text-xs font-medium text-mute">{label}</span>{children}</label>
+  <div className="block space-y-1"><span className="block text-xs font-medium text-mute">{label}</span>{children}</div>
 )
+
+/** Multi-select of learning tracks; at least one stays selected. */
+export function TrackPicker({ value, onChange }: { value: Track[]; onChange: (v: Track[]) => void }) {
+  const toggle = (t: Track) => {
+    const next = value.includes(t) ? value.filter((x) => x !== t) : [...value, t]
+    if (next.length) onChange(next)
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group">
+      {TRACKS.map((t) => {
+        const on = value.includes(t.v)
+        return (
+          <button key={t.v} type="button" aria-pressed={on} onClick={() => toggle(t.v)}
+            className={`rounded-full border px-3 py-1.5 text-sm transition ${on ? 'border-accent bg-accent text-paper' : 'border-line bg-card text-ink'}`}>
+            {on ? '✓ ' : ''}{t.l}
+          </button>
+        )
+      })}
+    </div>
+  )
+}

@@ -40,7 +40,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 export async function createProfile(lang: Lang, o: Partial<Profile> = {}) {
   const p: Profile = {
-    id: lang, lang, active: true, priority: 3, target: 'B2', track: 'full', correction: 'afterTurn', skills: {},
+    id: lang, lang, active: true, priority: 3, target: 'B2', track: 'full', tracks: ['full'], correction: 'afterTurn', skills: {},
     variant: lang === 'ar' ? 'msa' : undefined, translit: lang === 'ar' ? true : undefined, updatedAt: now(), ...o,
   }
   await db.profiles.put(p)

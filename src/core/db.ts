@@ -13,7 +13,9 @@ export interface Profile extends Base {
   active: boolean
   priority: 1 | 2 | 3 | 4 | 5
   target: Cefr
+  /** legacy single track; use profileTracks() */
   track: Track
+  tracks?: Track[]
   variant?: string
   translit?: boolean
   correction: CorrectionMode
@@ -181,6 +183,8 @@ class LingvaDB extends Dexie {
 }
 
 export const db = new LingvaDB()
+
+export const profileTracks = (p?: Pick<Profile, 'track' | 'tracks'>): Track[] => (p?.tracks?.length ? p.tracks : p ? [p.track] : ['full'])
 
 export const SYNC_TABLES = [
   'profiles', 'topicProgress', 'lessonStates', 'cards', 'reviewLogs', 'words', 'attempts',

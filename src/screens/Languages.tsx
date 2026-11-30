@@ -1,10 +1,10 @@
 import { useNavigate } from 'react-router-dom'
 import { createProfile, updateProfile, useApp } from '../core/app'
-import type { CorrectionMode, Track } from '../core/db'
+import { profileTracks, type CorrectionMode } from '../core/db'
 import { CEFR, LANGS, cefrLabel, SKILL_LABEL, type Cefr, type Skill } from '../core/types'
 import { LANG_META } from '../content/languages'
 import { Btn, Card, Header, LangBadge, Page, Pill, Seg } from '../ui/kit'
-import { Field, TRACKS } from './Onboarding'
+import { Field, TrackPicker } from './Onboarding'
 
 export const CORRECTION: { v: CorrectionMode; l: string }[] = [
   { v: 'immediate', l: 'Сразу после ошибки' }, { v: 'afterTurn', l: 'После реплики' }, { v: 'afterTalk', l: 'После разговора' },
@@ -34,7 +34,7 @@ export default function Languages() {
               )}
               <Field label="Приоритет"><Seg value={String(p.priority) as '1'} onChange={(v) => updateProfile(p.lang, { priority: Number(v) as 1 })} options={['1', '2', '3', '4', '5'].map((x) => ({ v: x as '1', l: x }))} /></Field>
               <Field label="Цель"><Seg value={p.target} onChange={(v) => updateProfile(p.lang, { target: v })} options={CEFR.slice(1).map((x) => ({ v: x, l: cefrLabel(x) }))} /></Field>
-              <Field label="Траектория"><select value={p.track} onChange={(e) => updateProfile(p.lang, { track: e.target.value as Track })} className="w-full rounded-xl border border-line bg-card px-3 py-2">{TRACKS.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select></Field>
+              <Field label="Траектории (можно несколько)"><TrackPicker value={profileTracks(p)} onChange={(v) => updateProfile(p.lang, { tracks: v, track: v[0] })} /></Field>
               {LANG_META[p.lang].variants.length > 1 && <Field label="Вариант языка"><select value={p.variant} onChange={(e) => updateProfile(p.lang, { variant: e.target.value })} className="w-full rounded-xl border border-line bg-card px-3 py-2">{LANG_META[p.lang].variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</select></Field>}
               <Field label="Исправления тьютора"><select value={p.correction} onChange={(e) => updateProfile(p.lang, { correction: e.target.value as CorrectionMode })} className="w-full rounded-xl border border-line bg-card px-3 py-2">{CORRECTION.map((c) => <option key={c.v} value={c.v}>{c.l}</option>)}</select></Field>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.immersion} onChange={(e) => updateProfile(p.lang, { immersion: e.target.checked })} /> Погружение: тьютор общается только на изучаемом языке</label>

@@ -1,4 +1,4 @@
-import { db, type Profile } from '../core/db'
+import { db, profileTracks, type Profile } from '../core/db'
 import type { Lang, Lesson, Topic, WordEntry } from '../core/types'
 import { cefrLabel, ERROR_LABEL } from '../core/types'
 import { LANG_META } from '../content/languages'
@@ -6,6 +6,8 @@ import { CURRICULA } from '../content'
 import { cached, dictLookup, generate } from './client'
 
 export const PROMPT_VERSION = 1
+
+const TRACK_RU: Record<string, string> = { full: 'полное изучение', restore: 'восстановление забытого', maintain: 'поддержание уровня', speaking: 'разговорная речь', intensive: 'интенсив', vocab: 'словарный запас', professional: 'профессиональный язык', exam: 'подготовка к экзамену', gaps: 'грамматические пробелы' }
 
 const BASE = `Ты — опытный методист и преподаватель иностранных языков, лингвист и специалист по когнитивной психологии.
 Ученица — взрослая русско- и украиноязычная женщина (технический писатель/бизнес-аналитик в IT), интересы: психология, IT, бизнес-анализ, финансы, отношения, путешествия, спорт.
@@ -21,6 +23,7 @@ export async function learnerContext(lang: Lang, profile?: Profile) {
   return [
     `Язык: ${LANG_META[lang].name}${variant ? ` (${variant})` : ''}.`,
     `Оценка уровня: ${p?.overall ? cefrLabel(p.overall) : 'не определён'}; цель: ${p ? cefrLabel(p.target) : '—'}.`,
+    p ? `Траектории обучения: ${profileTracks(p).map((t) => TRACK_RU[t]).join(', ')}.` : '',
     errs.length ? `Типичные ошибки: ${errs.map((e) => `[${ERROR_LABEL[e.type]}] «${e.given}» → «${e.correct}»`).join('; ')}.` : '',
   ].filter(Boolean).join('\n')
 }

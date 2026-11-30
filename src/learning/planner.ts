@@ -13,6 +13,7 @@ export interface LangSignal {
   errorRate: number         // wrong share of attempts in 14 days (0..1)
   retentionChecks: number   // topics with a due delayed retention check
   weakestSkill?: string
+  tracks?: string[]          // chosen learning tracks (several allowed)
   hasDiagnostic: boolean
   nextTopicTitle?: string
   sessionFatigueMin?: number // minutes after which accuracy tends to drop (from analytics)
@@ -65,11 +66,13 @@ export function planDay(signals: LangSignal[], opt: PlannerOptions): DayPlan[] {
 
     if (!s.hasDiagnostic) blocks.push({ kind: 'diagnostic', minutes: 10, why: 'Сначала быстрая диагностика — без неё программа не персональная.' })
     if (s.due > 0) {
-      const reviewMin = Math.min(Math.ceil(Math.min(s.due, cap) / 6), Math.round(minutes * 0.4))
+      const reviewShare = (s.tracks ?? []).some((t) => t === 'vocab' || t === 'maintain' || t === 'restore') ? 0.6 : 0.4
+      const reviewMin = Math.min(Math.ceil(Math.min(s.due, cap) / 6), Math.round(minutes * reviewShare))
       blocks.push({ kind: 'review', minutes: Math.max(3, reviewMin), why: `Повторить ${Math.min(s.due, cap)} карт.${s.due > cap ? ` (ещё ${s.due - cap} распределены на следующие дни)` : ''}` })
     }
     if (s.retentionChecks > 0) blocks.push({ kind: 'retention', minutes: 5, why: `Отсроченная проверка ${s.retentionChecks} тем(ы) — подтверждает реальное усвоение.` })
-    if (s.errorRate >= 0.25) blocks.push({ kind: 'weak', minutes: 8, why: 'Тренировка повторяющихся ошибок.' })
+    const tr = s.tracks ?? []
+    if (s.errorRate >= 0.25 || tr.includes('gaps')) blocks.push({ kind: 'weak', minutes: 8, why: tr.includes('gaps') ? 'Траектория «грамматические пробелы»: тренировка ошибок.' : 'Тренировка повторяющихся ошибок.' })
     const used = blocks.reduce((a, b) => a + b.minutes, 0)
     const rest = Math.max(0, minutes - used)
     if (rest >= 5) {
@@ -78,8 +81,8 @@ export function planDay(signals: LangSignal[], opt: PlannerOptions): DayPlan[] {
       blocks.push({ kind: 'lesson', minutes: lessonMin, why: s.nextTopicTitle ? `Новая тема: ${s.nextTopicTitle}` : 'Следующая тема программы' })
       const left = rest - lessonMin
       if (left >= 5) {
-        const kind = s.weakestSkill === 'speaking' || s.weakestSkill === 'pronunciation' ? 'speaking' : s.weakestSkill === 'reading' || s.weakestSkill === 'listening' ? 'reading' : 'speaking'
-        blocks.push({ kind, minutes: left, why: s.weakestSkill ? `Слабее всего сейчас: ${s.weakestSkill}` : 'Применение в речи' })
+        const kind = tr.includes('speaking') ? 'speaking' : s.weakestSkill === 'speaking' || s.weakestSkill === 'pronunciation' ? 'speaking' : s.weakestSkill === 'reading' || s.weakestSkill === 'listening' ? 'reading' : 'speaking'
+        blocks.push({ kind, minutes: left, why: tr.includes('speaking') ? 'Траектория «разговорная речь»' : s.weakestSkill ? `Слабее всего сейчас: ${s.weakestSkill}` : 'Применение в речи' })
       }
     }
     minutes = blocks.reduce((a, b) => a + b.minutes, 0)
