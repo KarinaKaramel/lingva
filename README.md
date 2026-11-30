@@ -32,7 +32,7 @@ npm run build    # сборка в dist/
 3. «OAuth consent screen» → External → заполнить название и e-mail → в «Test users» добавить свой Gmail.
 4. «Credentials» → «Create credentials» → «OAuth client ID» → тип **Web application**.
    - Authorized JavaScript origins: `https://karinakaramel.github.io` и `http://localhost:5173`.
-5. Скопировать Client ID → вставить в приложении: **Настройки → Аккаунт Google** (или в переменную репозитория `VITE_GOOGLE_CLIENT_ID`).
+5. Client ID уже настроен: проект Google Cloud **lingva**, клиент встроен в приложение (`DEFAULT_GOOGLE_CLIENT_ID` в `src/core/sync.ts`). Другой можно указать в Настройках → Аккаунт Google.
 
 Приложение запрашивает только `drive.appdata` — доступ к скрытой папке самого приложения, а не ко всему Drive.
 

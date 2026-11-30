@@ -67,8 +67,11 @@ function loadGis(): Promise<void> {
   })
 }
 
+/** Public OAuth Web client of the Google Cloud project "lingva" (a client ID is not a secret). */
+export const DEFAULT_GOOGLE_CLIENT_ID = '461161432318-p58q8crdr5iomt8sbm035r9rhrdumm48.apps.googleusercontent.com'
+
 export async function googleClientId() {
-  return ((await getSetting('googleClientId', '')) as string) || (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || ''
+  return ((await getSetting('googleClientId', '')) as string) || (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || DEFAULT_GOOGLE_CLIENT_ID
 }
 
 /** Must be called from a user gesture the first time (popup). */
