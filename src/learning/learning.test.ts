@@ -115,3 +115,28 @@ describe('srs rating', () => {
     expect(ratingFrom(1, false, 20000, true)).toBe(Rating.Good)
   })
 })
+
+import { computeDiagnosis } from './diagnosis'
+import { answer as pAnswer, nextItem as pNext, startPlacement as pStart } from './placement'
+
+describe('diagnosis: skipped sections count as 0', () => {
+  const strongPlacement = () => {
+    let s = pStart('pl', 'A2')
+    for (let i = 0; i < 30 && !s.done; i++) { const it = pNext(s); if (!it) break; s = pAnswer(s, it, ['PreA1', 'A1', 'A2', 'B1'].includes(it.level)) }
+    return s
+  }
+  it('lowers the overall level when writing and speaking are skipped', () => {
+    const placement = strongPlacement()
+    const full = computeDiagnosis('pl', { placement, writing: { level: 'B1', confidence: 0.6, rationale: '', strengths: [], weaknesses: [] }, speaking: { level: 'B1', confidence: 0.6, rationale: '' } }, ['placement', 'writing', 'speaking'])
+    const skipped = computeDiagnosis('pl', { placement, skipped: ['writing', 'speaking'] }, ['placement', 'writing', 'speaking'])
+    expect(full.overall).toBe('B1')
+    expect(['PreA1', 'A1']).toContain(skipped.overall)
+    expect(skipped.skills.writing?.level).toBe('PreA1')
+    expect(skipped.skipped).toEqual(['writing', 'speaking'])
+  })
+  it('treats old diagnostics (section done, no result) as skipped', () => {
+    const r = computeDiagnosis('pl', { placement: strongPlacement() }, ['placement', 'writing', 'speaking'])
+    expect(r.skipped).toContain('writing')
+    expect(r.overall).not.toBe('B1')
+  })
+})

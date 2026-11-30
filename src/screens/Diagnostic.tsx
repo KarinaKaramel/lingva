@@ -9,18 +9,16 @@ import { CURRICULA } from '../content'
 import { DICTATIONS, YESNO } from '../content/placement'
 import { aiAvailable } from '../ai/client'
 import { levelFromSample, analyzeSpeech } from '../ai/prompts'
-import { answer, nextItem, result, startPlacement, yesNoEstimate, type PlacementState } from '../learning/placement'
+import { answer, nextItem, startPlacement, type PlacementState } from '../learning/placement'
+import { computeDiagnosis, type DState, type Section } from '../learning/diagnosis'
 import { dictationScore } from '../learning/grading'
 import { recordAttempt } from '../learning/progress'
 import { record, recorderSupported, speak } from '../voice/voice'
 import { Bar, Btn, Card, Header, Note, Page, Pill, Seg, Spinner } from '../ui/kit'
 import { Exercise } from '../ui/Exercise'
 
-type Section = 'placement' | 'yesno' | 'dictation' | 'writing' | 'speaking'
 const SECTION_LABEL: Record<Section, string> = { placement: 'Грамматика, лексика, чтение (адаптивно)', yesno: 'Словарный запас (да/нет)', dictation: 'Аудирование и диктант', writing: 'Письмо', speaking: 'Устная речь' }
-const ALL_SKILLS: Skill[] = ['vocabActive', 'vocabPassive', 'grammar', 'reading', 'listening', 'writing', 'speaking', 'pronunciation', 'naturalSpeech', 'expression', 'idioms']
 
-interface DState { placement?: PlacementState; yes?: string[]; dict?: { level: Cefr; score: number }[]; writing?: { level: Cefr; confidence: number; rationale: string; strengths: string[]; weaknesses: string[] }; speaking?: { level: Cefr; confidence: number; rationale: string; pron?: string[]; limits?: string } }
 
 export default function Diagnostic() {
   const { lang = 'en' } = useParams() as { lang: Lang }
@@ -75,8 +73,8 @@ export default function Diagnostic() {
   if (section === 'placement') return <PlacementRun lang={lang} state={st.placement!} onSave={(p, done) => saveState({ placement: p }, done ? 'placement' : undefined)} />
   if (section === 'yesno') return <YesNoRun lang={lang} onDone={(yes) => saveState({ yes }, 'yesno')} />
   if (section === 'dictation') return <DictationRun lang={lang} onDone={(dict) => saveState({ dict }, 'dictation')} />
-  if (section === 'writing') return <SampleRun lang={lang} kind="writing" ai={ai} onDone={(w) => saveState({ writing: w }, 'writing')} />
-  if (section === 'speaking') return <SampleRun lang={lang} kind="speaking" ai={ai} onDone={(w) => saveState({ speaking: w }, 'speaking')} />
+  if (section === 'writing') return <SampleRun lang={lang} kind="writing" ai={ai} onDone={(w) => saveState(w ? { writing: w } : { skipped: [...(st.skipped ?? []), 'writing'] }, 'writing')} />
+  if (section === 'speaking') return <SampleRun lang={lang} kind="speaking" ai={ai} onDone={(w) => saveState(w ? { speaking: w } : { skipped: [...(st.skipped ?? []), 'speaking'] }, 'speaking')} />
 
   const allDone = sections.every((s) => diag.sectionsDone.includes(s))
   if (diag.finished || allDone) return <ResultView diag={diag} sections={sections} onFinish={() => nav('/program')} />
@@ -171,7 +169,7 @@ function SampleRun({ lang, kind, ai, onDone }: { lang: Lang; kind: 'writing' | '
   if (!ai) return (
     <>
       <Header title={kind === 'writing' ? 'Письмо' : 'Устная речь'} />
-      <Page className="space-y-3"><Note tone="warn">AI не подключён — этот навык будет отмечен как непроверенный.</Note><Btn onClick={() => onDone(undefined)}>Понятно</Btn></Page>
+      <Page className="space-y-3"><Note tone="warn">AI не подключён — этот этап нельзя пройти сейчас. Если пропустить, он засчитается как 0 (Pre-A1) и снизит общий уровень.</Note><Btn onClick={() => onDone(undefined)}>Понятно</Btn></Page>
     </>
   )
   const evalText = async (sample: string, extra?: { pron?: string[]; limits?: string }) => {
@@ -196,7 +194,7 @@ function SampleRun({ lang, kind, ai, onDone }: { lang: Lang; kind: 'writing' | '
           }}>■ Закончить</Btn>
         ) : <Btn disabled={busy} onClick={async () => { try { setRec(await record()) } catch (e) { setErr((e as Error).message || 'Нет доступа к микрофону') } }}>{busy ? 'Анализирую…' : '● Записать'}</Btn>}
         {err && <Note tone="bad">{err}</Note>}
-        <Btn variant="ghost" onClick={() => onDone(undefined)}>Пропустить (навык будет «не проверен»)</Btn>
+        <Btn variant="ghost" onClick={() => onDone(undefined)}>Пропустить (засчитается как 0)</Btn>
       </Page>
     </>
   )
@@ -205,29 +203,7 @@ function SampleRun({ lang, kind, ai, onDone }: { lang: Lang; kind: 'writing' | '
 function ResultView({ diag, sections, onFinish }: { diag: Diag; sections: Section[]; onFinish: () => void }) {
   const st = (diag.state ?? {}) as DState
   const [saved, setSaved] = useState(diag.finished)
-  const computed = useMemo(() => {
-    const pr = st.placement ? result(st.placement) : null
-    const skills: Diag['skills'] = { ...(pr?.skills ?? {}) }
-    const yn = st.yes ? yesNoEstimate(diag.lang, new Set(st.yes)) : null
-    // with many «yes» to pseudowords the estimate is unreliable — leave the skill untested rather than inflate it
-    if (yn?.reliable) skills.vocabPassive = { level: yn.level, confidence: 0.7, n: 26 }
-    if (st.dict?.length) {
-      const passed = st.dict.filter((d) => d.score >= 0.8).map((d) => cefrIndex(d.level))
-      skills.listening = { level: CEFR[passed.length ? Math.max(...passed) : 0], confidence: 0.5, n: st.dict.length }
-    }
-    if (st.writing) skills.writing = { level: st.writing.level, confidence: st.writing.confidence, n: 1 }
-    if (st.speaking) { skills.speaking = { level: st.speaking.level, confidence: st.speaking.confidence, n: 1 }; skills.expression = { level: st.speaking.level, confidence: st.speaking.confidence * 0.8, n: 1 } }
-    const untested = ALL_SKILLS.filter((s) => !skills[s])
-    const levels = Object.values(skills).map((v) => cefrIndex(v!.level))
-    // overall leans on the adaptive test, adjusted by productive skills when measured
-    const base = pr ? cefrIndex(pr.overall) : 0
-    const overallIdx = Math.round((base * 2 + (levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : base)) / 3)
-    const entries = Object.entries(skills) as [Skill, { level: Cefr }][]
-    const strengths = entries.filter(([, v]) => cefrIndex(v.level) > overallIdx).map(([k]) => SKILL_LABEL[k])
-    const weaknesses = entries.filter(([, v]) => cefrIndex(v.level) < overallIdx).map(([k]) => SKILL_LABEL[k])
-    const confidence = Math.round(((pr?.confidence ?? 0.2) * 0.7 + (1 - untested.length / ALL_SKILLS.length) * 0.3) * 100) / 100
-    return { overall: CEFR[overallIdx], confidence, skills, untested, strengths: [...strengths, ...(st.writing?.strengths ?? [])], weaknesses: [...weaknesses, ...(st.writing?.weaknesses ?? [])], yn }
-  }, [diag]) // eslint-disable-line react-hooks/exhaustive-deps
+  const computed = useMemo(() => computeDiagnosis(diag.lang, st, diag.sectionsDone), [diag]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (saved) return
@@ -235,7 +211,7 @@ function ResultView({ diag, sections, onFinish }: { diag: Diag; sections: Sectio
       await db.diagnostics.put({ ...diag, finished: true, overall: computed.overall, confidence: computed.confidence, skills: computed.skills, untested: computed.untested, strengths: computed.strengths, weaknesses: computed.weaknesses, updatedAt: now() })
       const p = await db.profiles.get(diag.lang)
       const skills = { ...(p?.skills ?? {}) }
-      for (const [k, v] of Object.entries(computed.skills)) skills[k as Skill] = { level: v!.level, confidence: v!.confidence, tested: true, at: now() }
+      for (const [k, v] of Object.entries(computed.skills)) skills[k as Skill] = { level: v!.level, confidence: v!.confidence, tested: v!.n > 0, at: now() }
       await updateProfile(diag.lang, { overall: computed.overall, skills })
       setSaved(true)
     })()
@@ -249,6 +225,7 @@ function ResultView({ diag, sections, onFinish }: { diag: Diag; sections: Sectio
         <Card>
           <p className="text-sm text-mute">Предварительный уровень</p>
           <p className="text-4xl font-semibold">{cefrLabel(computed.overall)}</p>
+          <p className="mb-1 text-xs text-mute">Среднее по этапам: {computed.sectionScores.map((x) => `${({ placement: 'адаптивный тест', yesno: 'словарь', dictation: 'диктант', writing: 'письмо', speaking: 'речь' } as const)[x.section]} ${x.skipped ? '0' : cefrLabel(x.level)}`).join(' · ')}</p>
           <p className="text-sm">Уверенность оценки: {Math.round(computed.confidence * 100)}% {computed.confidence < 0.5 && '— низкая: пройди углублённую диагностику или позанимайся пару недель, оценка уточнится по практике.'}</p>
         </Card>
         <Card className="space-y-2">
@@ -257,7 +234,8 @@ function ResultView({ diag, sections, onFinish }: { diag: Diag; sections: Sectio
             <div key={k} className="flex items-center gap-2 text-sm"><span className="w-44 shrink-0">{SKILL_LABEL[k]}</span><Bar value={(cefrIndex(v.level) + 1) / 7} className="flex-1" /><span className="w-12 text-right font-medium">{cefrLabel(v.level)}</span></div>
           ))}
           {!!computed.untested.length && <p className="pt-1 text-xs text-mute">Не проверено: {computed.untested.map((s) => SKILL_LABEL[s]).join(', ')}.</p>}
-          {computed.yn && !computed.yn.reliable && <p className="text-xs text-warn">В тесте словаря много «да» на выдуманные слова — оценка словаря ненадёжна.</p>}
+          {!!computed.skipped.length && <p className="text-xs text-bad">Пропущено и засчитано как 0 (Pre-A1): {computed.skipped.map((s) => SECTION_LABEL[s]).join(', ')}. Это снижает общий уровень — пройди эти этапы в новой диагностике.</p>}
+          {computed.vocabUnreliable && <p className="text-xs text-warn">В тесте словаря много «да» на выдуманные слова — оценка словаря ненадёжна.</p>}
         </Card>
         {!!computed.strengths.length && <Card><p className="font-medium">Сильные стороны</p><ul className="list-disc pl-5 text-sm">{computed.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul></Card>}
         {!!computed.weaknesses.length && <Card><p className="font-medium">Слабые стороны и пробелы</p><ul className="list-disc pl-5 text-sm">{computed.weaknesses.map((s, i) => <li key={i}>{s}</li>)}</ul></Card>}
