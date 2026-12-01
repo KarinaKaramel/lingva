@@ -50,7 +50,7 @@ export default function TopicPage() {
 
   return (
     <>
-      <Header title={topic.title} sub={`${cefrLabel(topic.level)} · ${CURRICULA[lang].modules.find((m) => m.id === topic.module)?.title}`} back />
+      <Header title={topic.title} sub={CURRICULA[lang].modules.find((m) => m.id === topic.module)?.title ?? cefrLabel(topic.level)} back />
       <Page className="space-y-4">
         {exam && lesson ? (
           <ExamSession lang={lang} lesson={lesson} mode={exam} onFinish={() => setExam(null)} />

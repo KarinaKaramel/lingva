@@ -1,30 +1,46 @@
 import type { Cefr, Curriculum, Lang, Topic, TopicKind } from '../../core/types'
+import { cefrLabel } from '../../core/types'
 
-/** Compact row: [id-suffix, level, kind, title, summary, can-do, prereq suffixes] */
-export type Row = [string, Cefr, TopicKind, string, string, string, string[]?]
+/** Topic row: [id-suffix, level, kind, title, summary, can-do, prereq suffixes?] */
+export type TopicRow = [string, Cefr, TopicKind, string, string, string, string[]?]
+/** Unit header: ['#', level, unit title] — starts a thematic unit (module) inside a level. */
+export type UnitRow = ['#', Cefr, string]
+export type Row = TopicRow | UnitRow
 
-const MODULE_TITLE: Record<Cefr, string> = {
-  PreA1: 'Старт: звуки, письмо, первые фразы',
-  A1: 'A1 — базовое общение',
-  A2: 'A2 — повседневные ситуации',
-  B1: 'B1 — самостоятельность',
-  B2: 'B2 — свобода и нюансы',
-  C1: 'C1 — продвинутый язык',
-  C2: 'C2 — мастерство',
-}
+const isUnit = (r: Row): r is UnitRow => r[0] === '#'
 
+/**
+ * Builds a course: Level → thematic Unit → Topics. Topic ids never change (progress references them).
+ * Default dependency of a topic = the previous topic of the same level, unless prereqs are given.
+ */
 export function buildCurriculum(lang: Lang, version: number, rows: Row[]): Curriculum {
-  const levels = [...new Set(rows.map((r) => r[1]))]
-  const topics: Topic[] = rows.map(([id, level, kind, title, summary, cando, prereq], i) => ({
-    id: `${lang}.${id}`,
-    level,
-    module: `${lang}.${level}`,
-    kind,
-    title,
-    summary,
-    cando,
-    // default dependency: previous topic of the same level, if none given
-    prereq: prereq ? prereq.map((p) => `${lang}.${p}`) : i > 0 && rows[i - 1][1] === level ? [`${lang}.${rows[i - 1][0]}`] : [],
-  }))
-  return { lang, version, modules: levels.map((l) => ({ id: `${lang}.${l}`, level: l, title: MODULE_TITLE[l] })), topics }
+  const modules: Curriculum['modules'] = []
+  const topics: Topic[] = []
+  const unitNo: Partial<Record<Cefr, number>> = {}
+  let current: { id: string; level: Cefr } | null = null
+  let prevInLevel: { level: Cefr; id: string } | null = null
+
+  for (const r of rows) {
+    if (isUnit(r)) {
+      const [, level, title] = r
+      const n: number = (unitNo[level] = (unitNo[level] ?? 0) + 1)
+      current = { id: `${lang}.${level}.u${n}`, level }
+      modules.push({ id: current.id, level, title: `${cefrLabel(level)} · ${n}. ${title}` })
+      continue
+    }
+    const [id, level, kind, title, summary, cando, prereq] = r
+    if (!current || current.level !== level) {
+      // topic without a unit header: put it into a default unit of its level
+      const n: number = (unitNo[level] = (unitNo[level] ?? 0) + 1)
+      current = { id: `${lang}.${level}.u${n}`, level }
+      modules.push({ id: current.id, level, title: `${cefrLabel(level)} · ${n}` })
+    }
+    const fullId = `${lang}.${id}`
+    topics.push({
+      id: fullId, level, module: current.id, kind, title, summary, cando,
+      prereq: prereq ? prereq.map((p) => `${lang}.${p}`) : prevInLevel && prevInLevel.level === level ? [prevInLevel.id] : [],
+    })
+    prevInLevel = { level, id: fullId }
+  }
+  return { lang, version, modules, topics }
 }
