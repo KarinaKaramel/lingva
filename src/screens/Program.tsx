@@ -3,8 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useApp } from '../core/app'
 import { db } from '../core/db'
-import { CEFR, cefrIndex, cefrLabel, type Cefr } from '../core/types'
-import { CURRICULA, authoredLessonForTopic } from '../content'
+import { CEFR, cefrIndex, cefrLabel, type Cefr, type Lang } from '../core/types'
+import type { QueueState } from '../learning/lessonQueue'
+import { CURRICULA } from '../content'
+import { PARTS, readyLessons } from '../learning/lessons'
+import { continueQueue, enqueue, getQueue, LESSON_COST_USD, LESSON_SECONDS, missingLessons, stopQueue } from '../learning/lessonQueue'
+import { aiAvailable } from '../ai/client'
 import { gapTopics, isMastered, nextTopic } from '../learning/progress'
 import { Bar, Btn, Card, Header, Note, Page, Pill } from '../ui/kit'
 import { LangSwitch } from '../ui/LangSwitch'
@@ -38,6 +42,9 @@ export default function Program() {
   const next = nextTopic(lang, progress, profile?.overall)
   const curIdx = profile?.overall ? cefrIndex(profile.overall) : 0
   const focusLevel: Cefr = next?.level ?? profile?.overall ?? 'PreA1'
+  const ready = useLiveQuery(() => readyLessons(lang), [lang], new Map<string, Set<number>>())
+  const queue = useLiveQuery(() => getQueue(), [], undefined)
+  const hasAi = useLiveQuery(() => aiAvailable(), [], false)
   const byId = new Map(cur.topics.map((x) => [x.id, x]))
   const [open, setOpen] = useState<Partial<Record<Cefr, boolean>>>({})
 
@@ -77,6 +84,7 @@ export default function Program() {
                 </span>
                 <span className={`text-mute transition-transform ${isOpen ? 'rotate-90' : ''}`}>›</span>
               </button>
+              {isOpen && <LevelLessons lang={lang} level={lvl} topics={lvlTopics.map((x) => x.id)} ready={ready} queue={queue} hasAi={!!hasAi} />}
               {isOpen && mods.map((m) => {
           const topics = cur.topics.filter((x) => x.module === m.id)
           const done = topics.filter((x) => isMastered(progress.find((p) => p.topicId === x.id))).length
@@ -105,7 +113,7 @@ export default function Program() {
                       <span className="flex flex-col items-end gap-1">
                         {next?.id === x.id && <Pill tone="accent">дальше</Pill>}
                         {!prereqOk && !mastered && <Pill>нужна база</Pill>}
-                        {authoredLessonForTopic(x.id) && <Pill tone="good">урок</Pill>}
+                        {!!ready.get(x.id)?.size && <Pill tone="good">{ready.get(x.id)!.size >= PARTS ? `${PARTS} урока` : 'урок 1'}</Pill>}
                         {p?.retentionDue && p.retentionDue < Date.now() && !p.retentionPassed && <Pill tone="warn">проверка</Pill>}
                       </span>
                     </button>
@@ -120,5 +128,42 @@ export default function Program() {
         })}
       </Page>
     </>
+  )
+}
+
+function LevelLessons({ lang, level, topics, ready, queue, hasAi }: { lang: Lang; level: Cefr; topics: string[]; ready: Map<string, Set<number>>; queue?: QueueState; hasAi: boolean }) {
+  const total = topics.length * PARTS
+  const have = topics.reduce((n, id) => n + (ready.get(id)?.size ?? 0), 0)
+  const left = total - have
+  const mine = queue?.items.some((i) => topics.includes(i.topicId))
+  const running = !!queue?.running && !!queue.items.length
+  const minutes = Math.max(1, Math.round((left * LESSON_SECONDS) / 60))
+  const cost = left * LESSON_COST_USD
+  return (
+    <Card className="space-y-2">
+      <div className="flex items-end gap-2">
+        <p className="flex-1 font-medium">Уроки уровня {cefrLabel(level)}</p>
+        <span className="text-xs text-mute">готово {have} из {total}</span>
+      </div>
+      <Bar value={have / total} />
+      <p className="text-xs text-mute">У каждой темы {PARTS} урока: «Знакомство с темой» и «Закрепление и применение», плюс экзамен по теме. Урок 1 готовится сам, когда открываешь тему.</p>
+      {left > 0 && (running && mine ? (
+        <div className="space-y-2">
+          <p className="text-sm">Готовлю уроки: {queue!.done} из {queue!.total}{queue!.failed ? ` · не удалось: ${queue!.failed}` : ''}. Можно заниматься дальше — подготовка идёт, пока приложение открыто.</p>
+          <Bar value={queue!.total ? queue!.done / queue!.total : 0} />
+          <Btn variant="ghost" className="w-full" onClick={() => stopQueue()}>Остановить</Btn>
+        </div>
+      ) : hasAi ? (
+        <>
+          {mine && queue?.items.length ? (
+            <Btn variant="soft" className="w-full" onClick={() => continueQueue()}>Продолжить подготовку ({queue.items.length} осталось)</Btn>
+          ) : (
+            <Btn variant="soft" className="w-full" onClick={async () => enqueue(await missingLessons(lang, level), `${lang} ${level}`)}>Подготовить все уроки уровня ({left})</Btn>
+          )}
+          <p className="text-xs text-mute">Примерно {minutes} мин и ≈ ${cost < 0.1 ? cost.toFixed(2) : cost.toFixed(1)} за Gemini. Каждый урок составляется один раз и сохраняется — офлайн тоже работает.</p>
+        </>
+      ) : <p className="text-xs text-mute">Чтобы подготовить уроки, подключи AI: Настройки → AI и голос.</p>)}
+      {queue?.error && mine && <Note tone="warn">{queue.error}</Note>}
+    </Card>
   )
 }

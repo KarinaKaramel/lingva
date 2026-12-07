@@ -20,7 +20,13 @@ export async function recalcDiagnosticsOnce() {
     if (!p) continue
     const skills = { ...p.skills }
     for (const [k, v] of Object.entries(r.skills)) skills[k as Skill] = { level: v!.level, confidence: v!.confidence, tested: v!.n > 0, at: now() }
-    await db.profiles.put({ ...p, overall: r.overall, skills, updatedAt: now() })
+    await db.profiles.put({ ...p, overall: r.overall, levelSource: 'diagnostic', skills, updatedAt: now() })
   }
   await setSetting(FLAG, true)
+}
+
+/** The level chosen at onboarding is the working level until a diagnostic measures it (older profiles kept it aside). */
+export async function applySelfLevel() {
+  const all = await db.profiles.toArray()
+  for (const p of all) if (!p.overall && p.selfLevel) await db.profiles.put({ ...p, overall: p.selfLevel, levelSource: 'self', updatedAt: now() })
 }

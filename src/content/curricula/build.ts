@@ -11,14 +11,14 @@ const isUnit = (r: Row): r is UnitRow => r[0] === '#'
 
 /**
  * Builds a course: Level → thematic Unit → Topics. Topic ids never change (progress references them).
- * Default dependency of a topic = the previous topic of the same level, unless prereqs are given.
+ * Default dependency of a topic = the previous topic of the same unit, unless prereqs are given.
  */
 export function buildCurriculum(lang: Lang, version: number, rows: Row[]): Curriculum {
   const modules: Curriculum['modules'] = []
   const topics: Topic[] = []
   const unitNo: Partial<Record<Cefr, number>> = {}
   let current: { id: string; level: Cefr } | null = null
-  let prevInLevel: { level: Cefr; id: string } | null = null
+  let prevInUnit: { unit: string; id: string } | null = null
 
   for (const r of rows) {
     if (isUnit(r)) {
@@ -38,9 +38,9 @@ export function buildCurriculum(lang: Lang, version: number, rows: Row[]): Curri
     const fullId = `${lang}.${id}`
     topics.push({
       id: fullId, level, module: current.id, kind, title, summary, cando,
-      prereq: prereq ? prereq.map((p) => `${lang}.${p}`) : prevInLevel && prevInLevel.level === level ? [prevInLevel.id] : [],
+      prereq: prereq ? prereq.map((p) => `${lang}.${p}`) : prevInUnit && prevInUnit.unit === current.id ? [prevInUnit.id] : [],
     })
-    prevInLevel = { level, id: fullId }
+    prevInUnit = { unit: current.id, id: fullId }
   }
   return { lang, version, modules, topics }
 }

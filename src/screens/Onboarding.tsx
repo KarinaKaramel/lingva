@@ -35,7 +35,7 @@ export default function Onboarding() {
   const finish = async () => {
     for (const l of langs) {
       const c = chosen[l]!
-      await createProfile(l, { priority: c.priority, target: c.target, track: c.tracks[0], tracks: c.tracks, variant: c.variant, overall: undefined, skills: {}, selfLevel: c.self })
+      await createProfile(l, { priority: c.priority, target: c.target, track: c.tracks[0], tracks: c.tracks, variant: c.variant, overall: c.self, levelSource: 'self', skills: {}, selfLevel: c.self })
     }
     await setSetting('minutesPerDay', minutes)
     await setSetting('studyDays', [0, 1, 2, 3, 4, 5, 6])

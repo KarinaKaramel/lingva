@@ -23,7 +23,7 @@ export default function Languages() {
           <Card key={p.lang} className={`space-y-3 ${p.active ? '' : 'opacity-60'}`}>
             <div className="flex items-center gap-2">
               <LangBadge lang={p.lang} size="lg" />
-              <div className="flex-1"><p className="font-medium">{LANG_META[p.lang].name}</p><p className="text-sm text-mute">{p.overall ? `Уровень ${cefrLabel(p.overall)}` : 'Уровень не определён'} · цель {cefrLabel(p.target)}</p></div>
+              <div className="flex-1"><p className="font-medium">{LANG_META[p.lang].name}</p><p className="text-sm text-mute">{p.overall ? `Уровень ${cefrLabel(p.overall)} · ${p.levelSource === 'self' ? 'указан тобой' : 'по диагностике'}` : 'Уровень не определён'} · цель {cefrLabel(p.target)}</p></div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={p.active} onChange={(e) => updateProfile(p.lang, { active: e.target.checked })} /> изучаю</label>
             </div>
             {p.active && <>
@@ -32,6 +32,8 @@ export default function Languages() {
                   {(Object.entries(p.skills) as [Skill, { level: Cefr; tested: boolean; confidence: number }][]).map(([k, v]) => <Pill key={k} tone={v.tested ? 'accent' : 'mute'}>{SKILL_LABEL[k]}: {cefrLabel(v.level)}{v.tested ? '' : ' (оценка)'}</Pill>)}
                 </div>
               )}
+              <Field label="Мой уровень сейчас"><Seg value={(p.overall ?? '') as Cefr} onChange={(v) => updateProfile(p.lang, { overall: v, selfLevel: v, levelSource: 'self' })} options={CEFR.map((x) => ({ v: x, l: cefrLabel(x) }))} /></Field>
+              <p className="-mt-2 text-xs text-mute">Программа начинается с этого уровня. Диагностика уточнит его по каждому навыку и заменит этот выбор.</p>
               <Field label="Приоритет"><Seg value={String(p.priority) as '1'} onChange={(v) => updateProfile(p.lang, { priority: Number(v) as 1 })} options={['1', '2', '3', '4', '5'].map((x) => ({ v: x as '1', l: x }))} /></Field>
               <Field label="Цель"><Seg value={p.target} onChange={(v) => updateProfile(p.lang, { target: v })} options={CEFR.slice(1).map((x) => ({ v: x, l: cefrLabel(x) }))} /></Field>
               <Field label="Траектории (можно несколько)"><TrackPicker value={profileTracks(p)} onChange={(v) => updateProfile(p.lang, { tracks: v, track: v[0] })} /></Field>

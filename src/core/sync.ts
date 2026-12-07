@@ -133,7 +133,43 @@ export async function syncNow(interactive = false): Promise<{ pulled: number; pu
     const body = `--${boundary}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify({ name: FILE, parents: ['appDataFolder'] })}\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n${merged}\r\n--${boundary}--`
     await drive('/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${boundary}` }, body })
   }
+  try { pulled += await syncLessons() } catch { /* lessons are optional: the main sync already succeeded */ }
   const at = Date.now()
   await setSetting('lastSync', at)
   return { pulled, pushedAt: at }
+}
+
+// ---------------- prepared lessons: a separate Drive file, uploaded only when new lessons appear ----------------
+const LESSONS_FILE = 'lingva-lessons.json'
+interface LessonsFile { format: 'lingva-lessons'; lessons: Record<string, unknown> }
+
+async function syncLessons(): Promise<number> {
+  const list = await (await drive(`/drive/v3/files?spaces=appDataFolder&q=name='${LESSONS_FILE}'&fields=files(id,modifiedTime)`)).json() as { files: { id: string; modifiedTime: string }[] }
+  const file = list.files[0]
+  let remoteKeys = new Set<string>((await getSetting('lessonsRemoteKeys', [])) as string[])
+  let pulled = 0
+  if (file && file.modifiedTime !== (await getSetting('lessonsRemoteMod', ''))) {
+    const remote = await (await drive(`/drive/v3/files/${file.id}?alt=media`)).json() as LessonsFile
+    const local = new Set((await db.aiCache.where('kind').equals('lesson').toArray()).map((r) => r.key))
+    const add = Object.entries(remote.lessons ?? {}).filter(([k]) => !local.has(k))
+    if (add.length) await db.aiCache.bulkPut(add.map(([key, data]) => ({ id: key, key, kind: 'lesson', data, at: Date.now(), updatedAt: Date.now() })))
+    pulled = add.length
+    remoteKeys = new Set(Object.keys(remote.lessons ?? {}))
+    await setSetting('lessonsRemoteMod', file.modifiedTime)
+    await setSetting('lessonsRemoteKeys', [...remoteKeys])
+  } else if (!file) remoteKeys = new Set()
+  const rows = await db.aiCache.where('kind').equals('lesson').toArray()
+  if (!rows.some((r) => !remoteKeys.has(r.key))) return pulled
+  const body = JSON.stringify({ format: 'lingva-lessons', lessons: Object.fromEntries(rows.map((r) => [r.key, r.data])) } satisfies LessonsFile)
+  let mod: string
+  if (file) {
+    mod = (await (await drive(`/upload/drive/v3/files/${file.id}?uploadType=media&fields=modifiedTime`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body })).json() as { modifiedTime: string }).modifiedTime
+  } else {
+    const boundary = 'lingva' + Math.random().toString(36).slice(2)
+    const mp = `--${boundary}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify({ name: LESSONS_FILE, parents: ['appDataFolder'] })}\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n${body}\r\n--${boundary}--`
+    mod = (await (await drive('/upload/drive/v3/files?uploadType=multipart&fields=modifiedTime', { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${boundary}` }, body: mp })).json() as { modifiedTime: string }).modifiedTime
+  }
+  await setSetting('lessonsRemoteMod', mod)
+  await setSetting('lessonsRemoteKeys', rows.map((r) => r.key))
+  return pulled
 }

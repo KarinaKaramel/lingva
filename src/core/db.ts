@@ -23,6 +23,8 @@ export interface Profile extends Base {
   /** estimated levels by skill, from diagnostics + practice */
   skills: Partial<Record<Skill, { level: Cefr; confidence: number; tested: boolean; at: number }>>
   overall?: Cefr
+  /** where `overall` comes from: chosen by the learner or measured by a diagnostic */
+  levelSource?: 'self' | 'diagnostic'
   selfLevel?: Cefr
   currentTopic?: string
   immersion?: boolean

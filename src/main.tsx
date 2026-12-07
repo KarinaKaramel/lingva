@@ -6,11 +6,13 @@ import './index.css'
 import App from './App'
 import { AppProvider } from './core/app'
 import { requestPersistence } from './core/sync'
-import { recalcDiagnosticsOnce } from './learning/diagRecalc'
+import { applySelfLevel, recalcDiagnosticsOnce } from './learning/diagRecalc'
+import { resumeQueue } from './learning/lessonQueue'
 
 registerSW({ immediate: true })
 requestPersistence().catch(() => {})
-recalcDiagnosticsOnce().catch(() => {})
+recalcDiagnosticsOnce().then(applySelfLevel).catch(() => {})
+resumeQueue().catch(() => {})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

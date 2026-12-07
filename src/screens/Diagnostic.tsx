@@ -231,7 +231,7 @@ function ResultView({ diag, sections, onFinish, onRedo }: { diag: Diag; sections
       const p = await db.profiles.get(diag.lang)
       const skills = { ...(p?.skills ?? {}) }
       for (const [k, v] of Object.entries(computed.skills)) skills[k as Skill] = { level: v!.level, confidence: v!.confidence, tested: v!.n > 0, at: now() }
-      await updateProfile(diag.lang, { overall: computed.overall, skills })
+      await updateProfile(diag.lang, { overall: computed.overall, levelSource: 'diagnostic', skills })
       setSaved(true)
     })()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

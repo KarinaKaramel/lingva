@@ -43,19 +43,7 @@ export async function judgeAnswer(lang: Lang, task: string, given: string, accep
   })
 }
 
-/** AI lesson built strictly from the approved curriculum topic and previous topics. */
-export async function generateLesson(lang: Lang, topic: Topic): Promise<Lesson> {
-  const cur = CURRICULA[lang]
-  const idx = cur.topics.findIndex((t) => t.id === topic.id)
-  const prev = cur.topics.slice(Math.max(0, idx - 4), idx).map((t) => t.title).join('; ')
-  return cached(`lesson:${topic.id}:v${PROMPT_VERSION}`, 'lesson', async () => {
-    const l = await generate<Omit<Lesson, 'id' | 'topicId' | 'lang' | 'version' | 'source'>>({
-      json: true, tier: 'smart', system: BASE,
-      prompt: `${await learnerContext(lang)}
-Составь полноценный урок по теме программы. Уровень CEFR темы: ${cefrLabel(topic.level)}. Тема: «${topic.title}». Содержание темы: ${topic.summary}. Цель «умею»: ${topic.cando}.
-Предыдущие темы (опирайся на них, не повторяй): ${prev || '—'}.
-Требования: подробное объяснение «почему так», формулы и таблицы в Markdown, когда используется и когда НЕТ, отличие от похожих конструкций, исключения, типичные ошибки русскоязычных, разговорные и формальные варианты; естественные современные примеры; диалог; 10–12 упражнений разных типов по возрастающей стадии (1 узнавание → 5 свободное применение), у каждого "why"; экзамен из 10 вопросов по возрастающей сложности; одностраничная шпаргалка.
-Верни ТОЛЬКО JSON такой структуры:
+const LESSON_JSON = `Верни ТОЛЬКО JSON такой структуры:
 {"title":"","goal":"","outcome":[""],"review":"md","intro":"md","grammar":"md","vocab":[{"w":"","tr":"","pos":"","note":"","ex":"","exTr":""}],
 "examples":[{"t":"","tr":"","note":""}],"dialogue":{"title":"","lines":[{"who":"","t":"","tr":""}]},
 "exercises":[ один из типов:
@@ -69,9 +57,52 @@ export async function generateLesson(lang: Lang, topic: Topic): Promise<Lesson> 
  {"id":"e8","t":"listen","stage":2,"text":"фраза на языке","q":"вопрос по-русски","opts":[""],"a":0}
  {"id":"e9","t":"dictation","stage":4,"text":"фраза"}
  {"id":"e10","t":"speak","stage":5,"prompt":"","target":""} ],
-"speaking":["вопросы для разговора"],"writing":{"prompt":"","minWords":40},"feynman":"вопрос для объяснения своими словами","exam":[10 упражнений типов mcq/gap/fix/translate],"cheatsheet":"md, максимум 1 страница"}`,
+"speaking":["вопросы для разговора"],"writing":{"prompt":"","minWords":40},"feynman":"вопрос для объяснения своими словами","exam":[10 упражнений типов mcq/gap/fix/translate],"cheatsheet":"md, максимум 1 страница"}`
+
+/** Lessons of one topic: every topic is a short series, like a textbook unit. */
+export const LESSON_PARTS = [
+  { n: 1, title: 'Знакомство с темой', what: 'объяснение, первая лексика, практика' },
+  { n: 2, title: 'Закрепление и применение', what: 'нюансы, новые слова, речь и письмо' },
+] as const
+
+export const lessonKey = (topicId: string, part: number) => part === 1 ? `lesson:${topicId}:v${PROMPT_VERSION}` : `lesson:${topicId}:p${part}:v${PROMPT_VERSION}`
+
+function prevTitles(lang: Lang, topic: Topic) {
+  const cur = CURRICULA[lang]
+  const idx = cur.topics.findIndex((t) => t.id === topic.id)
+  return cur.topics.slice(Math.max(0, idx - 4), idx).map((t) => t.title).join('; ')
+}
+
+/** AI lesson 1 built strictly from the approved curriculum topic and previous topics. */
+export async function generateLesson(lang: Lang, topic: Topic): Promise<Lesson> {
+  return cached(lessonKey(topic.id, 1), 'lesson', async () => {
+    const l = await generate<Omit<Lesson, 'id' | 'topicId' | 'lang' | 'version' | 'source'>>({
+      json: true, tier: 'smart', system: BASE,
+      prompt: `${await learnerContext(lang)}
+Составь полноценный урок по теме программы. Уровень CEFR темы: ${cefrLabel(topic.level)}. Тема: «${topic.title}». Содержание темы: ${topic.summary}. Цель «умею»: ${topic.cando}.
+Это урок 1 из 2 по теме: «${LESSON_PARTS[0].title}».
+Предыдущие темы (опирайся на них, не повторяй): ${prevTitles(lang, topic) || '—'}.
+Требования: подробное объяснение «почему так», формулы и таблицы в Markdown, когда используется и когда НЕТ, отличие от похожих конструкций, исключения, типичные ошибки русскоязычных, разговорные и формальные варианты; естественные современные примеры; диалог; 10–12 упражнений разных типов по возрастающей стадии (1 узнавание → 5 свободное применение), у каждого "why"; экзамен из 10 вопросов по возрастающей сложности; одностраничная шпаргалка.
+${LESSON_JSON}`,
     })
     return { ...l, id: `${topic.id}.ai1`, topicId: topic.id, lang, version: 1, source: 'ai' } as Lesson
+  })
+}
+
+/** AI lesson 2: consolidation and use, built on lesson 1 of the same topic. */
+export async function generateLessonPart2(lang: Lang, topic: Topic, first?: Lesson): Promise<Lesson> {
+  return cached(lessonKey(topic.id, 2), 'lesson', async () => {
+    const recap = first ? `Урок 1 уже пройден. Его цель: ${first.goal}. Уже введённые слова: ${first.vocab.map((v) => v.w).join(', ')}.` : 'Урок 1 по теме уже пройден.'
+    const l = await generate<Omit<Lesson, 'id' | 'topicId' | 'lang' | 'version' | 'source'>>({
+      json: true, tier: 'smart', system: BASE,
+      prompt: `${await learnerContext(lang)}
+Составь урок 2 из 2 по теме программы — «${LESSON_PARTS[1].title}». Уровень CEFR темы: ${cefrLabel(topic.level)}. Тема: «${topic.title}». Содержание темы: ${topic.summary}. Цель «умею»: ${topic.cando}.
+${recap}
+Предыдущие темы: ${prevTitles(lang, topic) || '—'}.
+Требования: "review" — короткое напоминание правила из урока 1 (таблица/формула); "grammar" — НЕ повторяй базовое объяснение, а углубляй: тонкие случаи, исключения, сравнение с похожими конструкциями, разговорный и формальный регистр, ловушки для русскоязычных; 10–15 НОВЫХ слов и выражений по теме (не из урока 1) с примерами; связный текст или диалог в реальной жизненной ситуации; 12–14 упражнений с упором на стадии 3–5 (перевод, исправление ошибок, трансформация, свободная речь), у каждого "why"; 3–4 вопроса для разговора; письменное задание; экзамен из 10 вопросов, сложнее, чем в уроке 1; шпаргалка-дополнение к уроку 1.
+${LESSON_JSON}`,
+    })
+    return { ...l, id: `${topic.id}.ai2`, topicId: topic.id, lang, version: 1, source: 'ai' } as Lesson
   })
 }
 

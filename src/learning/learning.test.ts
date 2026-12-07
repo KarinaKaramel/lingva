@@ -155,3 +155,14 @@ describe('voice choice', () => {
     expect(rankVoices(list, 'es-ES')[0].name).toBe('Mónica (улучшенный)')
   })
 })
+
+describe('course structure', () => {
+  it('every language has a full course with thematic units on every level', () => {
+    for (const l of LANGS) {
+      const c = CURRICULA[l]
+      expect(c.topics.length).toBeGreaterThanOrEqual(120)
+      for (const lvl of ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const) expect(c.modules.filter((m) => m.level === lvl).length).toBeGreaterThanOrEqual(1)
+      for (const t of c.topics) expect(c.modules.some((m) => m.id === t.module)).toBe(true)
+    }
+  })
+})
