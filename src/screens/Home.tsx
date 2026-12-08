@@ -70,14 +70,17 @@ export default function Home() {
         {active.map((p) => {
           const s = stats?.[p.lang]
           const total = CURRICULA[p.lang].topics.length
+          const courseTotal = COURSES[p.lang].length
+          const courseDone = COURSES[p.lang].filter((l) => lessonStates.some((x) => x.id === `${p.lang}|${l.id}` && x.status === 'done')).length
           return (
             <Card key={p.lang} className="min-w-[230px] snap-start" onClick={() => { setLang(p.lang); nav('/course') }}>
               <div className="flex items-center gap-2"><LangBadge lang={p.lang} /><span className="font-medium">{LANG_META[p.lang].name}</span></div>
               <p className="mt-2 text-2xl font-semibold">{p.overall ? cefrLabel(p.overall) : '—'}<span className="ml-1 text-sm font-normal text-mute">→ {cefrLabel(p.target)}</span></p>
               <p className="text-xs text-mute">{p.overall ? (p.levelSource === 'self' ? 'указан тобой' : 'по диагностике и практике') : 'уровень не определён'}</p>
-              <Bar className="mt-3" value={s ? s.mastered / total : 0} color={LANG_META[p.lang].color} />
+              <Bar className="mt-3" value={courseTotal ? courseDone / courseTotal : s ? s.mastered / total : 0} color={LANG_META[p.lang].color} />
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-                <Pill>освоено {s?.mastered ?? 0}/{total}</Pill>
+                {!!courseTotal && <Pill tone={courseDone ? 'good' : 'mute'}>уроков {courseDone}/{courseTotal}</Pill>}
+                <Pill>тем {s?.mastered ?? 0}/{total}</Pill>
                 {!!s?.due && <Pill tone="warn">{s.due} на повтор</Pill>}
                 {!!s?.words && <Pill>{s.words} слов</Pill>}
               </div>

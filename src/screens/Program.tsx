@@ -115,6 +115,7 @@ export default function Program() {
                         {!prereqOk && !mastered && <Pill>нужна база</Pill>}
                         {!!ready.get(x.id)?.size && <Pill tone="good">{ready.get(x.id)!.size >= PARTS ? `${PARTS} урока` : 'урок 1'}</Pill>}
                         {p?.retentionDue && p.retentionDue < Date.now() && !p.retentionPassed && <Pill tone="warn">проверка</Pill>}
+                        {!mastered && (p?.examBest ?? 0) >= 0.8 && !(p?.retentionDue && p.retentionDue < Date.now()) && <Pill tone="good">экзамен сдан</Pill>}
                       </span>
                     </button>
                   )

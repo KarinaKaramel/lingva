@@ -46,6 +46,21 @@ export async function recordExam(lang: Lang, topicId: string, score: number) {
   return p
 }
 
+/** A passed textbook lesson credits every topic it teaches; a delayed check is still scheduled to keep it in memory. */
+export async function recordCourseLessonPass(lang: Lang, topicIds: string[], score: number) {
+  for (const topicId of topicIds) {
+    const p = await getTopicProgress(lang, topicId)
+    p.examBest = Math.max(p.examBest ?? 0, score)
+    p.examAt = p.examAt ?? now()
+    if (p.stage < 4) p.stage = 4
+    p.known = true
+    if (!p.retentionPassed && !p.retentionDue) p.retentionDue = now() + 3 * 86400_000
+    p.mastery = masteryScore(p)
+    p.updatedAt = now()
+    await db.topicProgress.put(p)
+  }
+}
+
 export async function recordRetention(lang: Lang, topicId: string, score: number) {
   const p = await getTopicProgress(lang, topicId)
   if (score >= 0.8) { p.retentionPassed = true; p.retentionDue = undefined; p.stage = 5 }

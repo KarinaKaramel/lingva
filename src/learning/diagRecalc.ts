@@ -30,3 +30,17 @@ export async function applySelfLevel() {
   const all = await db.profiles.toArray()
   for (const p of all) if (!p.overall && p.selfLevel) await db.profiles.put({ ...p, overall: p.selfLevel, levelSource: 'self', updatedAt: now() })
 }
+
+/** Lessons passed before topics were credited by the course: give their topics the credit now (idempotent). */
+export async function creditPassedCourseLessons() {
+  const { courseLessonById } = await import('../content/course')
+  const { recordCourseLessonPass } = await import('./progress')
+  const done = await db.lessonStates.filter((s) => s.status === 'done' && !s.deleted).toArray()
+  for (const st of done) {
+    const l = courseLessonById(st.lessonId)
+    if (!l) continue
+    const known = await Promise.all(l.covers.map(async (t) => (await db.topicProgress.get(`${l.lang}|${t}`))?.known))
+    if (known.every(Boolean)) continue
+    await recordCourseLessonPass(l.lang, l.covers, st.answers['__best']?.ok ?? st.answers['__check']?.ok ?? 0.7)
+  }
+}

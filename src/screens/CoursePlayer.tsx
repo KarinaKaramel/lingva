@@ -7,7 +7,7 @@ import { LANG_META } from '../content/languages'
 import { courseLessonById, nextCourseLesson, COURSE_VERSION, type CourseLesson } from '../content/course'
 import { useSession } from '../core/app'
 import { aiAvailable } from '../ai/client'
-import { recordAttempt, recordExam } from '../learning/progress'
+import { recordAttempt, recordCourseLessonPass, recordExam } from '../learning/progress'
 import { speak } from '../voice/voice'
 import { Bar, Btn, Card, Note, Page } from '../ui/kit'
 import { Md } from '../ui/Md'
@@ -355,7 +355,8 @@ function SpeakWrite({ lesson }: { lesson: CourseLesson }) {
 function CheckSection({ lesson, st, answer, reset, mark, goNext }: { lesson: CourseLesson; st: LessonState; answer: Answer; reset: (ids: string[]) => Promise<void>; mark: Mark; goNext: () => void }) {
   const result = st.answers['__check']?.ok
   const finish = async (score: number) => {
-    for (const t of lesson.covers) await recordExam(lesson.lang, t, score)
+    if (score >= PASS) await recordCourseLessonPass(lesson.lang, lesson.covers, score)
+    else for (const t of lesson.covers) await recordExam(lesson.lang, t, score)
     const best = Math.max(score, st.answers['__best']?.ok ?? 0)
     await mark({ __check: { ok: score, given: String(Date.now()) }, __best: { ok: best, given: '' } },
       score >= PASS ? { status: 'done', minutes: Math.round((Date.now() - st.startedAt) / 60000) } : {})

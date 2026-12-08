@@ -6,12 +6,12 @@ import './index.css'
 import App from './App'
 import { AppProvider } from './core/app'
 import { requestPersistence } from './core/sync'
-import { applySelfLevel, recalcDiagnosticsOnce } from './learning/diagRecalc'
+import { applySelfLevel, creditPassedCourseLessons, recalcDiagnosticsOnce } from './learning/diagRecalc'
 import { resumeQueue } from './learning/lessonQueue'
 
 registerSW({ immediate: true })
 requestPersistence().catch(() => {})
-recalcDiagnosticsOnce().then(applySelfLevel).catch(() => {})
+recalcDiagnosticsOnce().then(applySelfLevel).then(creditPassedCourseLessons).catch(() => {})
 resumeQueue().catch(() => {})
 
 createRoot(document.getElementById('root')!).render(

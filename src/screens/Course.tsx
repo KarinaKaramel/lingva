@@ -7,7 +7,7 @@ import type { Exercise as Ex, Lang } from '../core/types'
 import { cefrLabel } from '../core/types'
 import { COURSES, COURSE_BOOKS, REVIEW_EVERY, type CourseLesson } from '../content/course'
 import { LANG_META } from '../content/languages'
-import { recordAttempt } from '../learning/progress'
+import { recordAttempt, recordRetention } from '../learning/progress'
 import { Bar, Btn, Card, Header, Note, Page, Pill } from '../ui/kit'
 import { Exercise } from '../ui/Exercise'
 import { LangSwitch } from '../ui/LangSwitch'
@@ -73,6 +73,8 @@ export default function Course() {
                         <span className="flex flex-col items-end gap-1">
                           {next?.id === l.id && <Pill tone="accent">дальше</Pill>}
                           {s.best !== undefined && <Pill tone={s.best >= PASS ? 'good' : 'warn'}>{Math.round(s.best * 100)}%</Pill>}
+                          {s.started && !s.done && s.best === undefined && s.part >= 0.75 && <Pill tone="warn">осталась проверка</Pill>}
+                          {s.started && !s.done && s.best !== undefined && s.best < PASS && <Pill tone="warn">пересдать</Pill>}
                         </span>
                       </button>
                       {reviewAfter && (
@@ -127,7 +129,12 @@ export function CourseReview() {
             <Bar value={i / items.length} />
             <Exercise key={items[i].ex.id + i} ex={items[i].ex} lang={l} topicId={items[i].lesson.covers[0]} examMode onDone={async (r) => {
               await recordAttempt({ lang: l, topicId: items[i].lesson.covers[0], lessonId: items[i].lesson.id, exType: items[i].ex.t, skill: items[i].ex.skill, stage: 4, score: r.score, hint: r.hint, ms: r.ms, at: Date.now(), verified: r.verified })
-              setScores([...scores, r.score]); setI(i + 1)
+              const sc = [...scores, r.score]
+              setScores(sc); setI(i + 1)
+              if (i + 1 >= items.length) {
+                const avg = sc.reduce((a, b) => a + b, 0) / sc.length
+                if (avg >= 0.8) for (const ls of lessons) for (const t of ls.covers) await recordRetention(l, t, avg)
+              }
             }} />
           </Card>
         ) : (
