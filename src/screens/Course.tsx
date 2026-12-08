@@ -37,7 +37,7 @@ export default function Course() {
 
   return (
     <>
-      <Header title="Курс" sub={`${LANG_META[lang].name} · учебник ${COURSE_BOOKS[lang]}`} right={<LangSwitch />} />
+      <Header title="Курс" sub={`${LANG_META[lang].name} · ${lessons.length} уроков`} right={<LangSwitch />} />
       <Page className="space-y-4">
         {next && (
           <Card className="space-y-2" onClick={() => nav(`/course/${next.id}`)}>
@@ -55,6 +55,7 @@ export default function Course() {
                 <h2 className="flex-1 text-lg font-semibold">Уровень {cefrLabel(lvl)}</h2>
                 <span className="text-xs text-mute">пройдено {list.filter((l) => st(l)?.status === 'done').length} из {list.length}</span>
               </div>
+              {COURSE_BOOKS[lang][lvl] && <p className="-mt-1 text-xs text-mute">по схеме учебника {COURSE_BOOKS[lang][lvl]}</p>}
               <Bar value={list.filter((l) => st(l)?.status === 'done').length / list.length} color={LANG_META[lang].color} />
               <Card className="!p-0">
                 {list.map((l, i) => {
@@ -78,7 +79,7 @@ export default function Course() {
                         </span>
                       </button>
                       {reviewAfter && (
-                        <button onClick={() => nav(`/course-review/${lang}/${from}-${i + 1}`)} className="flex w-full items-center gap-3 border-b border-line/70 bg-line/25 px-4 py-2.5 text-left last:border-0">
+                        <button onClick={() => nav(`/course-review/${lang}/${lvl}/${from}-${i + 1}`)} className="flex w-full items-center gap-3 border-b border-line/70 bg-line/25 px-4 py-2.5 text-left last:border-0">
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-card text-sm">↻</span>
                           <span className="flex-1 text-sm">Повторение: уроки {from}–{i + 1}</span>
                           <span className="text-accent">›</span>
@@ -104,16 +105,16 @@ export default function Course() {
 
 /** «Revise and Check» after every few lessons: mixed tasks from those lessons, no hints. */
 export function CourseReview() {
-  const { lang = 'en', range = '1-3' } = useParams()
+  const { lang = 'en', level, range = '1-3' } = useParams()
   const l = lang as Lang
   useSession(l, 'review')
   const nav = useNavigate()
   const [from, to] = range.split('-').map(Number)
-  const lessons = COURSES[l].filter((x) => x.n >= from && x.n <= to)
+  const lessons = COURSES[l].filter((x) => (!level || x.level === level) && x.n >= from && x.n <= to)
   const items = useMemo<{ ex: Ex; lesson: CourseLesson }[]>(() => {
     const pool = lessons.flatMap((ls) => [...ls.grammar.flatMap((g) => g.ex), ...ls.check].filter((e) => e.t !== 'speak' && e.t !== 'write').map((ex) => ({ ex, lesson: ls })))
     return pool.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).slice(0, 15).map((x) => x[1])
-  }, [range, lang]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [range, lang, level]) // eslint-disable-line react-hooks/exhaustive-deps
   const [i, setI] = useState(0)
   const [scores, setScores] = useState<number[]>([])
   if (!lessons.length) return <><Header title="Повторение" back="/course" /><Page><Note>Нет уроков для повторения.</Note></Page></>
@@ -121,7 +122,7 @@ export function CourseReview() {
   const score = scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length)
   return (
     <>
-      <Header title={`Повторение: уроки ${from}–${to}`} back="/course" />
+      <Header title={`Повторение: уроки ${from}–${to}`} sub={level ? cefrLabel(level as never) : undefined} back="/course" />
       <Page className="space-y-4">
         {!done ? (
           <Card className="space-y-3">

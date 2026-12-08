@@ -1,6 +1,7 @@
-import type { Lang } from '../../core/types'
+import type { Cefr, Lang } from '../../core/types'
 import type { CourseLesson } from './build'
 import { enA1 } from './en'
+import { enA2 } from './en-a2'
 import { deA1 } from './de'
 import { esA1 } from './es'
 import { plA1 } from './pl'
@@ -12,14 +13,15 @@ export type { CourseLesson } from './build'
 export const COURSE_VERSION = 1
 
 /** Ready-made textbook-style lessons; source textbooks are listed in docs/COURSE_SOURCES.md. */
-export const COURSES: Record<Lang, CourseLesson[]> = { en: enA1, de: deA1, es: esA1, pl: plA1, ar: arA1 }
+export const COURSES: Record<Lang, CourseLesson[]> = { en: [...enA1, ...enA2], de: deA1, es: esA1, pl: plA1, ar: arA1 }
 
-export const COURSE_BOOKS: Record<Lang, string> = {
-  en: 'по схеме English File Beginner (Oxford)',
-  de: 'по схеме Netzwerk neu A1 (Klett)',
-  es: 'по схеме Aula internacional 1 (Difusión)',
-  pl: 'по схеме POLSKI krok po kroku 1',
-  ar: 'по схеме Alif Baa (Al-Kitaab, Georgetown)',
+/** Which textbook each level follows (shown under the level heading). */
+export const COURSE_BOOKS: Record<Lang, Partial<Record<Cefr, string>>> = {
+  en: { A1: 'English File Beginner (Oxford)', A2: 'English File Elementary / Pre-Intermediate (Oxford)' },
+  de: { A1: 'Netzwerk neu A1 (Klett)', A2: 'Netzwerk neu A2 (Klett)' },
+  es: { A1: 'Aula internacional Plus 1 (Difusión)', A2: 'Aula internacional Plus 2 (Difusión)' },
+  pl: { A1: 'POLSKI krok po kroku 1', A2: 'POLSKI krok po kroku 1–2' },
+  ar: { PreA1: 'Alif Baa (Al-Kitaab, Georgetown)', A1: 'Al-Kitaab, часть 1 (Georgetown)' },
 }
 
 const ALL = Object.values(COURSES).flat()

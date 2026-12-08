@@ -108,6 +108,7 @@ export default function App() {
         <Route path="/course" element={<Course />} />
         <Route path="/course/:id" element={<CoursePlayer />} />
         <Route path="/course-review/:lang/:range" element={<CourseReview />} />
+        <Route path="/course-review/:lang/:level/:range" element={<CourseReview />} />
         <Route path="/topic/:id" element={<TopicPage />} />
         <Route path="/lesson/:id" element={<LessonPlayer />} />
         <Route path="/grammar" element={<Grammar />} />
