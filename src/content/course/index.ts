@@ -9,6 +9,7 @@ import { esA2 } from './es-a2'
 import { plA1 } from './pl'
 import { plA2 } from './pl-a2'
 import { arA1 } from './ar'
+import { arKitab1 } from './ar-a1'
 
 export type { CourseLesson } from './build'
 
@@ -16,7 +17,7 @@ export type { CourseLesson } from './build'
 export const COURSE_VERSION = 1
 
 /** Ready-made textbook-style lessons; source textbooks are listed in docs/COURSE_SOURCES.md. */
-export const COURSES: Record<Lang, CourseLesson[]> = { en: [...enA1, ...enA2], de: [...deA1, ...deA2], es: [...esA1, ...esA2], pl: [...plA1, ...plA2], ar: arA1 }
+export const COURSES: Record<Lang, CourseLesson[]> = { en: [...enA1, ...enA2], de: [...deA1, ...deA2], es: [...esA1, ...esA2], pl: [...plA1, ...plA2], ar: [...arA1, ...arKitab1] }
 
 /** Which textbook each level follows (shown under the level heading). */
 export const COURSE_BOOKS: Record<Lang, Partial<Record<Cefr, string>>> = {
