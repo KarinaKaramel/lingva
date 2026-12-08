@@ -10,6 +10,8 @@ import { CURRICULA } from '../content'
 import { gatherSignal, langStats } from '../learning/analytics'
 import { planDay, restingLanguages, type DayPlan, type LangSignal, type PlanBlock } from '../learning/planner'
 import { nextTopic } from '../learning/progress'
+import { nextCourseFor } from './Course'
+import { COURSES } from '../content/course'
 import { t } from '../core/i18n'
 import { Bar, Btn, Card, LangBadge, Note, Page, Pill } from '../ui/kit'
 
@@ -17,10 +19,10 @@ const BLOCK_LABEL: Record<PlanBlock['kind'], string> = {
   review: 'Повторение', lesson: 'Урок', weak: 'Слабые места', speaking: 'Разговор', reading: 'Чтение/аудирование', retention: 'Проверка удержания', diagnostic: 'Диагностика',
 }
 
-export function blockLink(lang: Lang, b: PlanBlock, topicId?: string) {
+export function blockLink(lang: Lang, b: PlanBlock, topicId?: string, courseLessonId?: string) {
   switch (b.kind) {
     case 'review': return `/review?lang=${lang}&start=1`
-    case 'lesson': return topicId ? `/topic/${topicId}` : '/program'
+    case 'lesson': return courseLessonId ? `/course/${courseLessonId}` : topicId ? `/topic/${topicId}` : '/course'
     case 'weak': return `/mistakes?lang=${lang}&train=1`
     case 'speaking': return `/speaking?lang=${lang}`
     case 'reading': return `/reading?lang=${lang}`
@@ -36,6 +38,7 @@ export default function Home() {
   const [signals, setSignals] = useState<LangSignal[]>([])
   const [restDay, setRestDay] = useState(false)
   const progress = useLiveQuery(() => db.topicProgress.toArray(), [], [])
+  const lessonStates = useLiveQuery(() => db.lessonStates.toArray(), [], [])
   const stats = useLiveQuery(async () => Object.fromEntries(await Promise.all(active.map(async (p) => [p.lang, await langStats(p.lang)] as const))), [active.map((p) => p.lang + p.updatedAt).join()])
   const lastBackup = useLiveQuery(async () => Math.max((await getSetting('lastSync', 0)) as number, (await getSetting('lastExport', 0)) as number), [], 0)
 
@@ -68,7 +71,7 @@ export default function Home() {
           const s = stats?.[p.lang]
           const total = CURRICULA[p.lang].topics.length
           return (
-            <Card key={p.lang} className="min-w-[230px] snap-start" onClick={() => { setLang(p.lang); nav('/program') }}>
+            <Card key={p.lang} className="min-w-[230px] snap-start" onClick={() => { setLang(p.lang); nav('/course') }}>
               <div className="flex items-center gap-2"><LangBadge lang={p.lang} /><span className="font-medium">{LANG_META[p.lang].name}</span></div>
               <p className="mt-2 text-2xl font-semibold">{p.overall ? cefrLabel(p.overall) : '—'}<span className="ml-1 text-sm font-normal text-mute">→ {cefrLabel(p.target)}</span></p>
               <p className="text-xs text-mute">{p.overall ? (p.levelSource === 'self' ? 'указан тобой' : 'по диагностике и практике') : 'уровень не определён'}</p>
@@ -92,13 +95,14 @@ export default function Home() {
       <div className="space-y-3">
         {plans?.map((p) => {
           const next = nextTopic(p.lang, progress.filter((x) => x.lang === p.lang), active.find((a) => a.lang === p.lang)?.overall)
+          const nextLesson = COURSES[p.lang].length ? nextCourseFor(p.lang, lessonStates.filter((x) => x.lang === p.lang)) : undefined
           return (
             <Card key={p.lang}>
               <div className="mb-2 flex items-center gap-2"><LangBadge lang={p.lang} /><span className="flex-1 font-medium">{LANG_META[p.lang].name}</span><span className="text-sm text-mute">{p.minutes} мин</span></div>
               {!!p.reasons.length && <p className="mb-2 text-xs text-mute">Почему сегодня: {p.reasons.join(' · ')}</p>}
               <div className="divide-y divide-line/70">
                 {p.blocks.map((b, i) => (
-                  <button key={i} onClick={() => { setLang(p.lang); nav(blockLink(p.lang, b, next?.id)) }} className="flex w-full items-center gap-3 py-2.5 text-left">
+                  <button key={i} onClick={() => { setLang(p.lang); nav(blockLink(p.lang, b, next?.id, nextLesson?.id)) }} className="flex w-full items-center gap-3 py-2.5 text-left">
                     <span className="w-14 shrink-0 text-sm text-mute">{b.minutes} мин</span>
                     <span className="min-w-0 flex-1"><span className="block text-[15px]">{BLOCK_LABEL[b.kind]}</span><span className="block truncate text-xs text-mute">{b.why}</span></span>
                     <span className="text-accent">{t('Начать')} ›</span>

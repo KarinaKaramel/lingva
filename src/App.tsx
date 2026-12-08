@@ -10,6 +10,9 @@ import Home from './screens/Home'
 import Onboarding from './screens/Onboarding'
 const Languages = lazy(() => import('./screens/Languages'))
 const Program = lazy(() => import('./screens/Program'))
+const Course = lazy(() => import('./screens/Course'))
+const CourseReview = lazy(() => import('./screens/Course').then((m) => ({ default: m.CourseReview })))
+const CoursePlayer = lazy(() => import('./screens/CoursePlayer'))
 const TopicPage = lazy(() => import('./screens/TopicPage'))
 const LessonPlayer = lazy(() => import('./screens/LessonPlayer'))
 const Grammar = lazy(() => import('./screens/Grammar'))
@@ -64,7 +67,7 @@ function ConsentDialog() {
 
 const NAV = [
   { to: '/', label: 'Главная', icon: '◐' },
-  { to: '/program', label: 'Учёба', icon: '▤' },
+  { to: '/course', label: 'Учёба', icon: '▤' },
   { to: '/review', label: 'Повторение', icon: '↻' },
   { to: '/tutor', label: 'Тьютор', icon: '✦' },
   { to: '/more', label: 'Ещё', icon: '⋯' },
@@ -72,7 +75,7 @@ const NAV = [
 
 function BottomNav() {
   const { pathname } = useLocation()
-  if (/^\/(lesson|diagnostic|onboarding|exam)/.test(pathname)) return null
+  if (/^\/(lesson|diagnostic|onboarding|exam|course\/)/.test(pathname)) return null
   return (
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 backdrop-blur">
       <div className="mx-auto flex max-w-3xl">
@@ -102,6 +105,9 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/languages" element={<Languages />} />
         <Route path="/program" element={<Program />} />
+        <Route path="/course" element={<Course />} />
+        <Route path="/course/:id" element={<CoursePlayer />} />
+        <Route path="/course-review/:lang/:range" element={<CourseReview />} />
         <Route path="/topic/:id" element={<TopicPage />} />
         <Route path="/lesson/:id" element={<LessonPlayer />} />
         <Route path="/grammar" element={<Grammar />} />
