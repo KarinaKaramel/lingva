@@ -56,7 +56,7 @@ function LangAnalytics({ lang }: { lang: Lang }) {
         <Tile t="Активный словарь" v={s.activeWords} sub={`пассивный ${s.passiveWords} · всего ${s.words}`} />
         <Tile t="Точность (14 дн.)" v={pct(s.accuracy)} sub={`ошибок ${pct(s.errorRate)}`} />
         <Tile t="Удержание" v={pct(s.retention)} sub="успешные повторы за 30 дн." />
-        <Tile t="На повторение" v={s.due} sub={`средняя память ${pct(s.avgR)}`} />
+        <Tile t="На сегодня" v={s.due} sub={`средняя память ${pct(s.avgR)}`} />
         <Tile t="Учебное время" v={`${Math.round(s.minutes / 60)} ч`} sub={`неделя ${mins(week)} мин · месяц ${mins(month)} мин`} />
         <Tile t="Разговорная практика" v={`${Math.round(s.speakingMin)} мин`} sub="тьютор и голос" />
         <Tile t="Открытые ошибки" v={s.openErrors} sub={`всего ${s.errors}`} />

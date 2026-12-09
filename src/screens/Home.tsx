@@ -81,7 +81,8 @@ export default function Home() {
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {!!courseTotal && <Pill tone={courseDone ? 'good' : 'mute'}>уроков {courseDone}/{courseTotal}</Pill>}
                 <Pill>тем {s?.mastered ?? 0}/{total}</Pill>
-                {!!s?.due && <Pill tone="warn">{s.due} на повтор</Pill>}
+                {!!s?.reviewsDue && <Pill tone="warn">{s.reviewsDue} на повтор</Pill>}
+                {!!s?.newToday && <Pill>{s.newToday} новых карт.</Pill>}
                 {!!s?.words && <Pill>{s.words} слов</Pill>}
               </div>
             </Card>
@@ -135,7 +136,7 @@ function recommendations(signals: LangSignal[]): string[] {
     if (!s.hasDiagnostic) out.push(`${n}: пройди быструю диагностику — без неё программа строится по самооценке.`)
     if (s.avgR < 0.85 && s.avgR < 1) out.push(`${n}: средняя вероятность вспомнить слова ${Math.round(s.avgR * 100)}% — начинаешь забывать, повтори сегодня.`)
     if (s.errorRate >= 0.3) out.push(`${n}: ${Math.round(s.errorRate * 100)}% ответов с ошибками за 2 недели — потренируй слабые места.`)
-    if (s.weakestSkill) out.push(`${n}: медленнее всего растёт навык «${SKILL_LABEL[s.weakestSkill as Skill] ?? s.weakestSkill}».`)
+    if (s.weakestSkill) out.push(`${n}: в упражнениях за месяц слабее всего «${SKILL_LABEL[s.weakestSkill as Skill] ?? s.weakestSkill}».`)
     if (s.daysIdle >= 5) out.push(`${n}: ${s.daysIdle} дн. без занятий — короткая сессия повторения поможет не растерять материал.`)
     if (s.sessionFatigueMin) out.push(`${n}: точность падает примерно после ${s.sessionFatigueMin} мин — уроки разбиваются на блоки этой длины.`)
   }

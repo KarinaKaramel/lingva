@@ -1,5 +1,5 @@
 import type { Cefr, Lang } from '../core/types'
-import { cefrIndex } from '../core/types'
+import { cefrIndex, SKILL_LABEL, type Skill } from '../core/types'
 import { interferes } from '../content/languages'
 
 export interface LangSignal {
@@ -58,7 +58,7 @@ export function planDay(signals: LangSignal[], opt: PlannerOptions): DayPlan[] {
     const blocks: PlanBlock[] = []
     const reasons: string[] = []
     if (parts.prio >= 0.8) reasons.push('высокий приоритет')
-    if (parts.due > 0) reasons.push(`${s.due} карточек на повторение`)
+    if (parts.due > 0) reasons.push(`${s.due} карточек на сегодня`)
     if (parts.forget > 0.2) reasons.push('часть материала начинает забываться')
     if (parts.idle >= 0.4) reasons.push(`${s.daysIdle} дн. без занятий`)
     if (parts.err >= 0.4) reasons.push('выросла доля ошибок')
@@ -78,11 +78,11 @@ export function planDay(signals: LangSignal[], opt: PlannerOptions): DayPlan[] {
     if (rest >= 5) {
       const fatigue = s.sessionFatigueMin ?? 25
       const lessonMin = Math.min(rest, fatigue)
-      blocks.push({ kind: 'lesson', minutes: lessonMin, why: s.nextTopicTitle ? `Новая тема: ${s.nextTopicTitle}` : 'Следующая тема программы' })
+      blocks.push({ kind: 'lesson', minutes: lessonMin, why: s.nextTopicTitle ?? 'Следующий урок курса' })
       const left = rest - lessonMin
       if (left >= 5) {
         const kind = tr.includes('speaking') ? 'speaking' : s.weakestSkill === 'speaking' || s.weakestSkill === 'pronunciation' ? 'speaking' : s.weakestSkill === 'reading' || s.weakestSkill === 'listening' ? 'reading' : 'speaking'
-        blocks.push({ kind, minutes: left, why: tr.includes('speaking') ? 'Траектория «разговорная речь»' : s.weakestSkill ? `Слабее всего сейчас: ${s.weakestSkill}` : 'Применение в речи' })
+        blocks.push({ kind, minutes: left, why: tr.includes('speaking') ? 'Траектория «разговорная речь»' : s.weakestSkill ? `Слабее всего сейчас: ${SKILL_LABEL[s.weakestSkill as Skill] ?? s.weakestSkill}` : 'Применение в речи' })
       }
     }
     minutes = blocks.reduce((a, b) => a + b.minutes, 0)

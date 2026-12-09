@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useApp, useSession } from '../core/app'
-import { db, getSetting, type StoredCard, type Word } from '../core/db'
+import { db, type StoredCard, type Word } from '../core/db'
 import type { Lang } from '../core/types'
 import { LANG_META } from '../content/languages'
 import { gradeText } from '../learning/grading'
 import { recordAttempt } from '../learning/progress'
-import { MODE_LABEL, Rating, ratingFrom, retrievability, reviewCard } from '../learning/srs'
+import { MODE_LABEL, Rating, ratingFrom, retrievability, reviewCard, todayQueue } from '../learning/srs'
 import { speak } from '../voice/voice'
 import { Btn, Card, Empty, Header, Note, Page } from '../ui/kit'
 import { LangSwitch } from '../ui/LangSwitch'
@@ -46,17 +46,14 @@ export default function Review() {
   useEffect(() => { const l = sp.get('lang') as Lang | null; if (l) setLang(l) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const cards = useLiveQuery(() => db.cards.where('lang').equals(lang).filter((c) => !c.deleted).toArray(), [lang], [])
   const [session, setSession] = useState<StoredCard[] | null>(null)
-  const newLimit = useLiveQuery(() => getSetting('newPerDay', 15), [], 15)
+  const todayN = useLiveQuery(() => todayQueue(lang, cards).then((q) => q.total), [lang, cards], 0)
 
   const start = async (k: SetKey) => {
     const t = Date.now()
     let pick = cards.filter((c) => inSet(c, k, t))
     if (k === 'today') {
-      const due = pick.filter((c) => c.fsrs.state !== 0)
-      const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
-      const introduced = new Set((await db.reviewLogs.where('lang').equals(lang).filter((l) => l.at >= todayStart.getTime()).toArray()).map((l) => l.cardId))
-      const newOnes = cards.filter((c) => c.fsrs.state === 0 && !introduced.has(c.id)).slice(0, Math.max(0, newLimit - introduced.size))
-      pick = [...due.slice(0, 120), ...newOnes]
+      const q = await todayQueue(lang, cards)
+      pick = [...q.reviews.slice(0, 120), ...q.newCards.slice(0, q.freshCount)]
     }
     setSession(interleave(pick.slice(0, 150)))
   }
@@ -69,10 +66,10 @@ export default function Review() {
       <Header title="Повторение" sub="FSRS · интервальные повторения" right={<LangSwitch />} />
       <Page className="space-y-3">
         {!cards.length && <Empty title="Карточек пока нет" text="Слова попадают сюда из уроков, текстов и словаря. Каждое слово тренируется отдельно: узнавание, воспроизведение, на слух и в контексте." />}
-        {!!cards.length && <Btn className="w-full" disabled={!cards.some((c) => inSet(c, 'today', t))} onClick={() => start('today')}>Повторить сегодняшнее</Btn>}
+        {!!cards.length && <Btn className="w-full" disabled={!todayN} onClick={() => start('today')}>Повторить сегодняшнее</Btn>}
         <div className="grid grid-cols-2 gap-2">
           {SETS.map((s) => {
-            const n = cards.filter((c) => inSet(c, s.k, t)).length
+            const n = s.k === 'today' ? todayN : cards.filter((c) => inSet(c, s.k, t)).length
             return (
               <Card key={s.k} onClick={n ? () => start(s.k) : undefined} className={n ? '' : 'opacity-50'}>
                 <p className="text-2xl font-semibold">{n}</p><p className="text-sm font-medium">{s.l}</p><p className="text-xs text-mute">{s.d}</p>

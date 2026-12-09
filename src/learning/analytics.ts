@@ -1,8 +1,10 @@
 import { db, now, profileTracks, type Attempt, type Profile, type Session } from '../core/db'
 import type { Lang, Skill } from '../core/types'
+import { cefrLabel } from '../core/types'
+import { COURSES } from '../content/course'
 import { CURRICULA } from '../content'
 import { isMastered, nextTopic } from './progress'
-import { isLearned, retrievability } from './srs'
+import { isLearned, retrievability, todayQueue } from './srs'
 import type { LangSignal } from './planner'
 
 const DAY = 86400_000
@@ -19,17 +21,22 @@ export async function langStats(lang: Lang) {
   const t = now()
   const learned = cards.filter(isLearned)
   const avgR = learned.length ? learned.reduce((a, c) => a + retrievability(c), 0) / learned.length : 1
-  const due = cards.filter((c) => c.due <= t).length
+  const logs = await db.reviewLogs.where('lang').equals(lang).toArray()
+  const queue = await todayQueue(lang, cards, logs)
+  /** cards for today: due reviews + new cards within the daily limit */
+  const due = queue.total
+  const reviewsDue = queue.reviews.length
+  const newToday = queue.freshCount
 
   const activeWords = new Set(learned.filter((c) => c.mode === 'recall' || c.mode === 'context').map((c) => c.wordId))
   const passiveWords = new Set(learned.filter((c) => c.mode === 'recognize' || c.mode === 'listen').map((c) => c.wordId))
 
-  const recent = attempts.filter((a) => a.at > t - 14 * DAY)
+  // placement tests are built to find the ceiling, so their wrong answers are not "mistakes" in practice
+  const recent = attempts.filter((a) => a.at > t - 14 * DAY && !isDiagnosticAttempt(a))
   const accuracy = recent.length ? recent.reduce((a, r) => a + r.score, 0) / recent.length : null
   const errorRate = recent.length ? recent.filter((r) => r.score < 0.5).length / recent.length : 0
 
   // true retention: reviews of cards with an interval ≥ 1 day that were answered correctly
-  const logs = await db.reviewLogs.where('lang').equals(lang).toArray()
   const matureLogs = logs.filter((l) => l.at > t - 30 * DAY)
   const retention = matureLogs.length ? matureLogs.filter((l) => l.rating > 1).length / matureLogs.length : null
 
@@ -43,11 +50,14 @@ export async function langStats(lang: Lang) {
   const retentionChecks = progress.filter((p) => p.retentionDue && p.retentionDue <= t && !p.retentionPassed).length
 
   return {
-    cards: cards.length, due, avgR, activeWords: activeWords.size, passiveWords: passiveWords.size, words: words.length,
+    cards: cards.length, due, reviewsDue, newToday, avgR, activeWords: activeWords.size, passiveWords: passiveWords.size, words: words.length,
     accuracy, errorRate, retention, minutes, speakingMin, lastSession, studied, mastered, totalTopics: topics.length,
     retentionChecks, errors: errors.length, openErrors: errors.filter((e) => e.fixedStreak < 3).length, attempts, sessions,
   }
 }
+
+export const isDiagnosticAttempt = (a: Attempt) =>
+  a.exType === 'placement' || a.lessonId === 'diagnostic' || (a.exType === 'dictation' && !a.topicId && !a.lessonId)
 
 export function skillBreakdown(attempts: Attempt[], days = 60) {
   const since = now() - days * DAY
@@ -112,14 +122,21 @@ export function dailyActivity(sessions: Session[], days = 84) {
 export async function gatherSignal(p: Profile): Promise<LangSignal> {
   const s = await langStats(p.lang)
   const diag = await db.diagnostics.where('lang').equals(p.lang).count()
-  const skills = skillBreakdown(s.attempts).filter((x) => x.n >= 5).sort((a, b) => a.acc - b.acc)
+  const skills = skillBreakdown(s.attempts.filter((a) => !isDiagnosticAttempt(a)), 30).filter((x) => x.n >= 10 && x.acc < 0.8).sort((a, b) => a.acc - b.acc)
   const progress = await db.topicProgress.where('lang').equals(p.lang).toArray()
   const next = nextTopic(p.lang, progress, p.overall)
+  // the day plan follows the textbook course; the topic list is only a fallback
+  const states = await db.lessonStates.where('lang').equals(p.lang).toArray()
+  const nextLesson = COURSES[p.lang].find((l) => states.find((x) => x.id === `${p.lang}|${l.id}`)?.status !== 'done')
+  const started = nextLesson && states.some((x) => x.id === `${p.lang}|${nextLesson.id}`)
+  const lessonTitle = nextLesson
+    ? `${started ? 'Продолжить урок' : 'Урок'} ${nextLesson.n} (${cefrLabel(nextLesson.level)}): ${nextLesson.title}`
+    : next?.title
   return {
     lang: p.lang, priority: p.priority, current: p.overall, target: p.target, due: s.due, avgR: s.avgR,
     daysIdle: s.lastSession ? Math.floor((now() - s.lastSession) / DAY) : 0,
     errorRate: s.errorRate, retentionChecks: s.retentionChecks, weakestSkill: skills[0]?.skill,
-    hasDiagnostic: diag > 0, nextTopicTitle: next?.title, tracks: profileTracks(p),
+    hasDiagnostic: diag > 0, nextTopicTitle: lessonTitle, tracks: profileTracks(p),
     sessionFatigueMin: fatigueMinute(s.attempts, s.sessions),
   }
 }

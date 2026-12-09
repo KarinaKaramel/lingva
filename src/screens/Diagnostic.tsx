@@ -170,7 +170,7 @@ function DictationRun({ lang, onDone }: { lang: Lang; onDone: (r: { level: Cefr;
         <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} dir={LANG_META[lang].dir} className="w-full rounded-xl border border-line bg-card p-3" placeholder="Запиши, что услышала" />
         <Btn onClick={async () => {
           const s = dictationScore(text, items[i].text, lang).score
-          await recordAttempt({ lang, exType: 'dictation', skill: 'listening', score: s, hint: false, ms: 0, at: Date.now(), verified: 'auto' })
+          await recordAttempt({ lang, lessonId: 'diagnostic', exType: 'dictation', skill: 'listening', score: s, hint: false, ms: 0, at: Date.now(), verified: 'auto' })
           setRes([...res, { level: items[i].level, score: s }]); setText(''); setI(i + 1)
         }}>Дальше</Btn>
         <p className="text-xs text-mute">Озвучка — синтезированным голосом устройства; понимание живой речи носителей оценивается отдельно в аудировании и не проверяется этим диктантом.</p>

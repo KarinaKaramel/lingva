@@ -1,5 +1,5 @@
 import { createEmptyCard, fsrs, Rating, type Card, type Grade as FsrsGrade } from 'ts-fsrs'
-import { db, now, uid, type StoredCard } from '../core/db'
+import { db, getSetting, now, uid, type ReviewLogRow, type StoredCard } from '../core/db'
 import type { Lang } from '../core/types'
 
 export const scheduler = fsrs({ request_retention: 0.9, maximum_interval: 3650, enable_fuzz: true })
@@ -60,3 +60,21 @@ export async function dueCards(lang: Lang, limit = 200) {
 }
 
 export const isLearned = (c: StoredCard) => c.fsrs.state === 2 /* Review */
+
+/**
+ * What "Повторить сегодняшнее" will actually show: reviews that are due (already studied cards)
+ * plus new cards up to the daily limit. New cards are not "overdue" — they are introduced gradually.
+ */
+export async function todayQueue(lang: Lang, cards?: StoredCard[], logs?: ReviewLogRow[]) {
+  const t = now()
+  const all = cards ?? (await db.cards.where('lang').equals(lang).filter((c) => !c.deleted).toArray())
+  const lg = logs ?? (await db.reviewLogs.where('lang').equals(lang).toArray())
+  const newLimit = (await getSetting('newPerDay', 15)) as number
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0)
+  const before = new Set(lg.filter((l) => l.at < dayStart.getTime()).map((l) => l.cardId))
+  const introducedToday = new Set(lg.filter((l) => l.at >= dayStart.getTime() && !before.has(l.cardId)).map((l) => l.cardId)).size
+  const reviews = all.filter((c) => c.fsrs.state !== 0 && c.due <= t)
+  const newCards = all.filter((c) => c.fsrs.state === 0)
+  const freshCount = Math.min(newCards.length, Math.max(0, newLimit - introducedToday))
+  return { reviews, newCards, freshCount, total: reviews.length + freshCount }
+}
