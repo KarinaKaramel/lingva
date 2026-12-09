@@ -8,16 +8,11 @@ import { cefrLabel, SKILL_LABEL, type Skill } from '../core/types'
 import { LANG_META } from '../content/languages'
 import { CURRICULA } from '../content'
 import { gatherSignal, langStats } from '../learning/analytics'
-import { planDay, restingLanguages, type DayPlan, type LangSignal, type PlanBlock } from '../learning/planner'
-import { nextTopic } from '../learning/progress'
+import { type LangSignal, type PlanBlock } from '../learning/planner'
 import { nextCourseFor } from './Course'
 import { COURSES } from '../content/course'
 import { t } from '../core/i18n'
 import { Bar, Btn, Card, LangBadge, Note, Page, Pill } from '../ui/kit'
-
-const BLOCK_LABEL: Record<PlanBlock['kind'], string> = {
-  review: 'Повторение', lesson: 'Урок', weak: 'Слабые места', speaking: 'Разговор', reading: 'Чтение/аудирование', retention: 'Проверка удержания', diagnostic: 'Диагностика',
-}
 
 export function blockLink(lang: Lang, b: PlanBlock, topicId?: string, courseLessonId?: string) {
   switch (b.kind) {
@@ -34,28 +29,17 @@ export function blockLink(lang: Lang, b: PlanBlock, topicId?: string, courseLess
 export default function Home() {
   const { active, setLang } = useApp()
   const nav = useNavigate()
-  const [plans, setPlans] = useState<DayPlan[] | null>(null)
   const [signals, setSignals] = useState<LangSignal[]>([])
-  const [restDay, setRestDay] = useState(false)
-  const progress = useLiveQuery(() => db.topicProgress.toArray(), [], [])
   const lessonStates = useLiveQuery(() => db.lessonStates.toArray(), [], [])
   const stats = useLiveQuery(async () => Object.fromEntries(await Promise.all(active.map(async (p) => [p.lang, await langStats(p.lang)] as const))), [active.map((p) => p.lang + p.updatedAt).join()])
   const lastBackup = useLiveQuery(async () => Math.max((await getSetting('lastSync', 0)) as number, (await getSetting('lastExport', 0)) as number), [], 0)
 
   useEffect(() => {
     let alive = true
-    ;(async () => {
-      const sig = await Promise.all(active.map(gatherSignal))
-      const minutes = (await getSetting('minutesPerDay', 45)) as number
-      const maxLangs = (await getSetting('maxLangsPerDay', 0)) as number
-      const days = (await getSetting('studyDays', [0, 1, 2, 3, 4, 5, 6])) as number[]
-      const rest = !days.includes(new Date().getDay())
-      if (alive) { setSignals(sig); setRestDay(rest); setPlans(rest ? [] : planDay(sig, { minutesPerDay: minutes, maxLangsPerDay: maxLangs || undefined })) }
-    })()
+    Promise.all(active.map(gatherSignal)).then((sig) => { if (alive) setSignals(sig) })
     return () => { alive = false }
   }, [active.map((p) => p.lang + p.updatedAt).join(), stats])
 
-  const resting = plans ? restingLanguages(signals, plans) : []
   const recs = recommendations(signals)
   const daysSinceBackup = lastBackup ? Math.floor((Date.now() - lastBackup) / 86400000) : null
 
@@ -94,30 +78,35 @@ export default function Home() {
       {lastBackup === 0 && <div className="mt-3"><Note tone="warn">Данные хранятся только на этом устройстве. <button className="underline" onClick={() => nav('/settings')}>Включи синхронизацию с Google Drive или сохрани копию</button></Note></div>}
 
       <h2 className="mb-2 mt-6 text-lg font-semibold">{t('План на сегодня')}</h2>
-      {!plans && <p className="text-sm text-mute">Считаю…</p>}
-      {restDay && <Note>Сегодня день отдыха по твоему расписанию. Если хочется — открой любой раздел, прогресс засчитается.</Note>}
-      <div className="space-y-3">
-        {plans?.map((p) => {
-          const next = nextTopic(p.lang, progress.filter((x) => x.lang === p.lang), active.find((a) => a.lang === p.lang)?.overall)
-          const nextLesson = COURSES[p.lang].length ? nextCourseFor(p.lang, lessonStates.filter((x) => x.lang === p.lang)) : undefined
+      <p className="-mt-1 mb-2 text-xs text-mute">Следующие уроки курса — по порядку.</p>
+      <Card className="!p-0">
+        {active.map((p) => {
+          const lessons = COURSES[p.lang]
+          const states = lessonStates.filter((x) => x.lang === p.lang)
+          const next = lessons.length ? nextCourseFor(p.lang, states) : undefined
+          const started = next && states.some((x) => x.id === `${p.lang}|${next.id}`)
+          const doneN = lessons.filter((l) => states.some((x) => x.id === `${p.lang}|${l.id}` && x.status === 'done')).length
           return (
-            <Card key={p.lang}>
-              <div className="mb-2 flex items-center gap-2"><LangBadge lang={p.lang} /><span className="flex-1 font-medium">{LANG_META[p.lang].name}</span><span className="text-sm text-mute">{p.minutes} мин</span></div>
-              {!!p.reasons.length && <p className="mb-2 text-xs text-mute">Почему сегодня: {p.reasons.join(' · ')}</p>}
-              <div className="divide-y divide-line/70">
-                {p.blocks.map((b, i) => (
-                  <button key={i} onClick={() => { setLang(p.lang); nav(blockLink(p.lang, b, next?.id, nextLesson?.id)) }} className="flex w-full items-center gap-3 py-2.5 text-left">
-                    <span className="w-14 shrink-0 text-sm text-mute">{b.minutes} мин</span>
-                    <span className="min-w-0 flex-1"><span className="block text-[15px]">{BLOCK_LABEL[b.kind]}</span><span className="block truncate text-xs text-mute">{b.why}</span></span>
-                    <span className="text-accent">{t('Начать')} ›</span>
-                  </button>
-                ))}
-              </div>
-            </Card>
+            <button key={p.lang} onClick={() => { setLang(p.lang); nav(next ? `/course/${next.id}` : '/course') }} className="flex w-full items-center gap-3 border-b border-line/70 px-4 py-3 text-left last:border-0">
+              <LangBadge lang={p.lang} />
+              <span className="min-w-0 flex-1">
+                {next ? (
+                  <>
+                    <span className="block text-[15px]">Урок {next.n}. {next.title}</span>
+                    <span className="block truncate text-xs text-mute">{LANG_META[p.lang].name} · {cefrLabel(next.level)} · {doneN} из {lessons.length} пройдено</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="block text-[15px]">{lessons.length ? 'Все уроки курса пройдены' : 'Курс скоро появится'}</span>
+                    <span className="block truncate text-xs text-mute">{LANG_META[p.lang].name}</span>
+                  </>
+                )}
+              </span>
+              {next && <span className="text-accent">{started ? 'Продолжить' : t('Начать')} ›</span>}
+            </button>
           )
         })}
-        {!!resting.length && <p className="text-xs text-mute">Сегодня отдыхают: {resting.map((l) => LANG_META[l].name).join(', ')} — чередование снижает нагрузку и путаницу между языками; они вернутся в план в ближайшие дни.</p>}
-      </div>
+      </Card>
 
       {!!recs.length && (
         <>
