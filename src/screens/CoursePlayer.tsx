@@ -5,6 +5,9 @@ import type { Exercise as Ex, Lang } from '../core/types'
 import { cefrLabel } from '../core/types'
 import { LANG_META } from '../content/languages'
 import { courseLessonById, nextCourseLesson, COURSE_VERSION, type CourseLesson } from '../content/course'
+import { sectionsOf, type Sec } from '../content/course/sections'
+
+export { sectionsOf }
 import { useSession } from '../core/app'
 import { aiAvailable } from '../ai/client'
 import { recordAttempt, recordCourseLessonPass, recordExam } from '../learning/progress'
@@ -15,21 +18,7 @@ import { Exercise, SpeakEx, WriteEx, type ExResult } from '../ui/Exercise'
 import { WordText, saveWord } from '../ui/words'
 import { FavButton, exportMd } from './Cheatsheets'
 
-type SecKind = 'start' | 'words' | 'dialogue' | 'grammar' | 'phrases' | 'reading' | 'pron' | 'culture' | 'speak' | 'check' | 'finish'
-interface Sec { kind: SecKind; label: string; gi?: number }
-
 export const PASS = 0.7
-
-export function sectionsOf(l: CourseLesson): Sec[] {
-  const s: Sec[] = [{ kind: 'start', label: 'Начало' }, { kind: 'words', label: 'Слова' }, { kind: 'dialogue', label: 'Диалог' }]
-  l.grammar.forEach((g, gi) => s.push({ kind: 'grammar', label: g.title, gi }))
-  s.push({ kind: 'phrases', label: 'Фразы' })
-  if (l.reading) s.push({ kind: 'reading', label: 'Чтение' })
-  if (l.pron) s.push({ kind: 'pron', label: 'Произношение' })
-  if (l.culture) s.push({ kind: 'culture', label: 'Страна и люди' })
-  s.push({ kind: 'speak', label: 'Говорим и пишем' }, { kind: 'check', label: 'Проверь себя' }, { kind: 'finish', label: 'Итог' })
-  return s
-}
 
 export const lessonStateId = (l: CourseLesson) => `${l.lang}|${l.id}`
 

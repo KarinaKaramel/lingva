@@ -3,9 +3,10 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useApp, useSession } from '../core/app'
 import { db, type LessonState } from '../core/db'
-import type { Exercise as Ex, Lang } from '../core/types'
+import type { Cefr, Exercise as Ex, Lang } from '../core/types'
 import { cefrLabel } from '../core/types'
-import { COURSES, COURSE_BOOKS, REVIEW_EVERY, type CourseLesson } from '../content/course'
+import { COURSES, COURSE_BOOKS, COURSE_VERSION, REVIEW_EVERY, type CourseLesson } from '../content/course'
+import { reviewId } from '../learning/dayPlan'
 import { LANG_META } from '../content/languages'
 import { recordAttempt, recordRetention } from '../learning/progress'
 import { Bar, Btn, Card, Header, Note, Page, Pill } from '../ui/kit'
@@ -80,8 +81,17 @@ export default function Course() {
                       </button>
                       {reviewAfter && (
                         <button onClick={() => nav(`/course-review/${lang}/${lvl}/${from}-${i + 1}`)} className="flex w-full items-center gap-3 border-b border-line/70 bg-line/25 px-4 py-2.5 text-left last:border-0">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-card text-sm">↻</span>
-                          <span className="flex-1 text-sm">Повторение: уроки {from}–{i + 1}</span>
+                          {(() => {
+                            const rs = states.find((x) => x.id === `${lang}|${reviewId(lvl, from, i + 1)}`)
+                            const best = rs?.answers['__best']?.ok
+                            return (
+                              <>
+                                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm ${rs ? 'bg-good text-white' : 'bg-card'}`}>{rs ? '✓' : '↻'}</span>
+                                <span className="flex-1 text-sm">Повторение: уроки {from}–{i + 1}</span>
+                                {best !== undefined && <Pill tone={best >= 0.8 ? 'good' : 'warn'}>{Math.round(best * 100)}%</Pill>}
+                              </>
+                            )
+                          })()}
                           <span className="text-accent">›</span>
                         </button>
                       )}
@@ -135,6 +145,11 @@ export function CourseReview() {
               if (i + 1 >= items.length) {
                 const avg = sc.reduce((a, b) => a + b, 0) / sc.length
                 if (avg >= 0.8) for (const ls of lessons) for (const t of ls.covers) await recordRetention(l, t, avg)
+                if (level) {
+                  const rid = reviewId(level as Cefr, from, to)
+                  const t0 = Date.now()
+                  await db.lessonStates.put({ id: `${l}|${rid}`, lang: l, lessonId: rid, version: COURSE_VERSION, step: 0, answers: { __best: { ok: avg, given: '' } }, status: 'done', startedAt: t0, updatedAt: t0 })
+                }
               }
             }} />
           </Card>

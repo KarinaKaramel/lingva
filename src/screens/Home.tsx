@@ -9,7 +9,8 @@ import { LANG_META } from '../content/languages'
 import { CURRICULA } from '../content'
 import { gatherSignal, langStats } from '../learning/analytics'
 import { type LangSignal, type PlanBlock } from '../learning/planner'
-import { nextCourseFor } from './Course'
+import { useDayPlan } from '../learning/useDayPlan'
+import { PlanDayCard } from '../ui/PlanDayCard'
 import { COURSES } from '../content/course'
 import { t } from '../core/i18n'
 import { Bar, Btn, Card, LangBadge, Note, Page, Pill } from '../ui/kit'
@@ -27,6 +28,7 @@ export function blockLink(lang: Lang, b: PlanBlock, topicId?: string, courseLess
 }
 
 export default function Home() {
+  const plan = useDayPlan(2)
   const { active, setLang } = useApp()
   const nav = useNavigate()
   const [signals, setSignals] = useState<LangSignal[]>([])
@@ -77,36 +79,15 @@ export default function Home() {
       {daysSinceBackup !== null && daysSinceBackup > 14 && <div className="mt-3"><Note tone="warn">Резервная копия не делалась {daysSinceBackup === Infinity ? 'ни разу' : `${daysSinceBackup} дн.`} Браузер на iPhone может очистить данные — <button className="underline" onClick={() => nav('/settings')}>включи синхронизацию или сохрани копию</button>.</Note></div>}
       {lastBackup === 0 && <div className="mt-3"><Note tone="warn">Данные хранятся только на этом устройстве. <button className="underline" onClick={() => nav('/settings')}>Включи синхронизацию с Google Drive или сохрани копию</button></Note></div>}
 
-      <h2 className="mb-2 mt-6 text-lg font-semibold">{t('План на сегодня')}</h2>
-      <p className="-mt-1 mb-2 text-xs text-mute">Следующие уроки курса — по порядку.</p>
-      <Card className="!p-0">
-        {active.map((p) => {
-          const lessons = COURSES[p.lang]
-          const states = lessonStates.filter((x) => x.lang === p.lang)
-          const next = lessons.length ? nextCourseFor(p.lang, states) : undefined
-          const started = next && states.some((x) => x.id === `${p.lang}|${next.id}`)
-          const doneN = lessons.filter((l) => states.some((x) => x.id === `${p.lang}|${l.id}` && x.status === 'done')).length
-          return (
-            <button key={p.lang} onClick={() => { setLang(p.lang); nav(next ? `/course/${next.id}` : '/course') }} className="flex w-full items-center gap-3 border-b border-line/70 px-4 py-3 text-left last:border-0">
-              <LangBadge lang={p.lang} />
-              <span className="min-w-0 flex-1">
-                {next ? (
-                  <>
-                    <span className="block text-[15px]">Урок {next.n}. {next.title}</span>
-                    <span className="block truncate text-xs text-mute">{LANG_META[p.lang].name} · {cefrLabel(next.level)} · {doneN} из {lessons.length} пройдено</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="block text-[15px]">{lessons.length ? 'Все уроки курса пройдены' : 'Курс скоро появится'}</span>
-                    <span className="block truncate text-xs text-mute">{LANG_META[p.lang].name}</span>
-                  </>
-                )}
-              </span>
-              {next && <span className="text-accent">{started ? 'Продолжить' : t('Начать')} ›</span>}
-            </button>
-          )
-        })}
-      </Card>
+      <div className="mb-2 mt-6 flex items-end gap-2">
+        <h2 className="flex-1 text-lg font-semibold">{t('План на сегодня')}</h2>
+        <button className="text-sm text-accent" onClick={() => nav('/planner')}>План по дням ›</button>
+      </div>
+      {!plan && <p className="text-sm text-mute">Считаю…</p>}
+      {plan?.[0] && <PlanDayCard day={plan[0]} />}
+      {plan?.[1] && !plan[0].rest && (
+        <p className="mt-2 text-xs text-mute">Завтра: {plan[1].rest ? 'отдых' : plan[1].items.filter((i) => i.kind !== 'cards').map((i) => i.title).join(', ') || 'повторение карточек'}</p>
+      )}
 
       {!!recs.length && (
         <>

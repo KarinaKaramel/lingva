@@ -4,7 +4,7 @@ import { LangSwitch } from '../ui/LangSwitch'
 
 const ITEMS = [
   { to: '/languages', icon: '◎', title: 'Мои языки', sub: 'уровни, цели, траектории, режим тьютора' },
-  { to: '/planner', icon: '▦', title: 'Планировщик', sub: 'время, дни, приоритеты, план недели' },
+  { to: '/planner', icon: '▦', title: 'План по дням', sub: 'уроки по порядку на 2 недели, время, дни, приоритеты' },
   { to: '/grammar', icon: '§', title: 'Грамматика', sub: 'справочник по всем темам' },
   { to: '/dictionary', icon: 'Аа', title: 'Словарь', sub: 'личный словарь, импорт, экспорт' },
   { to: '/reading', icon: '❡', title: 'Чтение и аудирование', sub: 'тексты, клик по слову, озвучка' },

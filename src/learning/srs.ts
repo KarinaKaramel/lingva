@@ -69,7 +69,9 @@ export async function todayQueue(lang: Lang, cards?: StoredCard[], logs?: Review
   const t = now()
   const all = cards ?? (await db.cards.where('lang').equals(lang).filter((c) => !c.deleted).toArray())
   const lg = logs ?? (await db.reviewLogs.where('lang').equals(lang).toArray())
-  const newLimit = (await getSetting('newPerDay', 15)) as number
+  const minutes = (await getSetting('minutesPerDay', 45)) as number
+  const nLangs = (await db.profiles.filter((p) => p.active && !p.deleted).count()) || 1
+  const newLimit = effectiveNewPerDay((await getSetting('newPerDay', 15)) as number, minutes, nLangs)
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0)
   const before = new Set(lg.filter((l) => l.at < dayStart.getTime()).map((l) => l.cardId))
   const introducedToday = new Set(lg.filter((l) => l.at >= dayStart.getTime() && !before.has(l.cardId)).map((l) => l.cardId)).size
@@ -77,4 +79,12 @@ export async function todayQueue(lang: Lang, cards?: StoredCard[], logs?: Review
   const newCards = all.filter((c) => c.fsrs.state === 0)
   const freshCount = Math.min(newCards.length, Math.max(0, newLimit - introducedToday))
   return { reviews, newCards, freshCount, total: reviews.length + freshCount }
+}
+
+/**
+ * New cards a day per language that fit the daily time: about a third of the day goes to flashcards,
+ * and in the long run each new card costs ~45 s (first study + follow-up reviews). Never above the user's limit.
+ */
+export function effectiveNewPerDay(newPerDay: number, minutesPerDay: number, nLangs: number) {
+  return Math.min(newPerDay, Math.max(3, Math.floor((minutesPerDay * 0.35 * 60) / 45 / Math.max(1, nLangs))))
 }
