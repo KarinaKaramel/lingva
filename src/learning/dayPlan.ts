@@ -35,6 +35,8 @@ export interface PlanInput {
   minutesPerDay: number
   studyDays: number[]
   newPerDay: number
+  /** languages whose «today» flashcard session was finished today */
+  cardsDoneToday?: Lang[]
   days?: number
   now?: number
 }
@@ -192,6 +194,11 @@ export function buildDayPlan(inp: PlanInput): PlanDay[] {
       const reviews = Math.min(cap, dueNow + cs.carry)
       const fresh = Math.min(cs.backlogNew, Math.max(0, newPerDay - (d === 0 ? cs.introducedToday : 0)))
       if (rest) { cs.carry = dueNow + cs.carry; continue }
+      if (d === 0 && inp.cardsDoneToday?.includes(l.lang)) {
+        cardItems.push({ key: `cards-${l.lang}-done`, kind: 'cards', lang: l.lang, title: 'Повторение карточек', sub: `${LANG_META[l.lang].name} · пройдено${cs.todayLogs ? `: ${cs.todayLogs} ответов` : ''}`, minutes: Math.max(1, Math.ceil((cs.todayLogs * CARD_SECONDS) / 60)), link: `/review?lang=${l.lang}`, done: true })
+        cs.backlogNew -= fresh
+        continue
+      }
       cs.carry = dueNow + cs.carry - reviews
       cs.backlogNew -= fresh
       for (const k of FOLLOW_UPS) cs.projected.set(d + k, (cs.projected.get(d + k) ?? 0) + fresh)
@@ -201,7 +208,7 @@ export function buildDayPlan(inp: PlanInput): PlanDay[] {
       if (n > 0) {
         cardItems.push({ key: `cards-${l.lang}-${d}`, kind: 'cards', lang: l.lang, title: `Повторение карточек`, sub: `${LANG_META[l.lang].name} · ${n} карт.${fresh ? ` (новых ${fresh})` : ''}`, minutes: Math.max(2, Math.ceil((reviews * CARD_SECONDS + fresh * NEW_CARD_SECONDS) / 60)), link: `/review?lang=${l.lang}&start=1` })
       } else if (d === 0 && cs.todayLogs > 0) {
-        cardItems.push({ key: `cards-${l.lang}-done`, kind: 'cards', lang: l.lang, title: 'Повторение карточек', sub: `${LANG_META[l.lang].name} · сделано: ${cs.todayLogs}`, minutes: Math.max(1, Math.ceil((cs.todayLogs * CARD_SECONDS) / 60)), link: `/review?lang=${l.lang}`, done: true })
+        cardItems.push({ key: `cards-${l.lang}-done`, kind: 'cards', lang: l.lang, title: 'Повторение карточек', sub: `${LANG_META[l.lang].name} · пройдено: ${cs.todayLogs} ответов`, minutes: Math.max(1, Math.ceil((cs.todayLogs * CARD_SECONDS) / 60)), link: `/review?lang=${l.lang}`, done: true })
       }
     }
     if (rest) { plan.push({ date, rest: true, items: [], minutes: 0 }); continue }

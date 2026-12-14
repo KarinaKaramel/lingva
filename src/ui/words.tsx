@@ -84,7 +84,7 @@ export function WordSheet({ lang, word, context, onClose }: { lang: Lang; word: 
       {entry && <WordEntryView lang={lang} e={entry} />}
       {entry && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {saved ? <Pill tone="good">В словаре · на повторении</Pill> : <Btn onClick={() => saveWord(lang, entry, 'lesson')}>Сохранить в словарь</Btn>}
+          {saved ? <Pill tone="good">В словаре · на повторении</Pill> : <Btn onClick={() => saveWord(lang, entry, 'manual')}>Сохранить в словарь</Btn>}
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-3 text-sm">
@@ -162,4 +162,20 @@ export function ManualWord({ lang, word = '', onSaved }: { lang: Lang; word?: st
       }}>Сохранить</Btn>
     </div>
   )
+}
+
+/** Whether words from course lessons go to the dictionary and flashcards automatically. English: off by default — the learner picks words. */
+export const wordsAutoKey = (lang: Lang) => `wordsAuto:${lang}`
+export const wordsAutoDefault = (lang: Lang) => lang !== 'en'
+
+/** Removes words that lessons added automatically (and their flashcards); words the learner added stay. */
+export async function removeAutoLessonWords(lang: Lang) {
+  const ws = await db.words.where('lang').equals(lang).filter((w) => !w.deleted && w.source === 'lesson').toArray()
+  const t = now()
+  for (const w of ws) {
+    await db.words.put({ ...w, deleted: true, updatedAt: t })
+    const cs = await db.cards.where('wordId').equals(w.id).toArray()
+    await db.cards.bulkPut(cs.map((c) => ({ ...c, deleted: true, updatedAt: t })))
+  }
+  return ws.length
 }

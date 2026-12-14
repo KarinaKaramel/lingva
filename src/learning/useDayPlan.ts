@@ -18,6 +18,8 @@ export function useDayPlan(days = 14): PlanDay[] | undefined {
       getSetting<number[]>('studyDays', [0, 1, 2, 3, 4, 5, 6]),
       getSetting('newPerDay', 15),
     ])
-    return buildDayPlan({ langs, states, cards, logs, minutesPerDay: minutesPerDay as number, studyDays, newPerDay: newPerDay as number, days })
+    const todayStr = new Date().toDateString()
+    const cardsDoneToday = (await Promise.all(ls.map(async (l) => ((await getSetting<string>(`cardsDone:${l}`, '')) === todayStr ? l : null)))).filter((x): x is typeof ls[number] => !!x)
+    return buildDayPlan({ langs, states, cards, logs, minutesPerDay: minutesPerDay as number, studyDays, newPerDay: newPerDay as number, cardsDoneToday, days })
   }, [key, days])
 }

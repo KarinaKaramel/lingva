@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { db, now, type LessonState } from '../core/db'
+import { db, getSetting, now, setSetting, type LessonState } from '../core/db'
+import { useLiveQuery } from 'dexie-react-hooks'
 import type { Exercise as Ex, Lang } from '../core/types'
 import { cefrLabel } from '../core/types'
 import { LANG_META } from '../content/languages'
@@ -15,7 +16,7 @@ import { speak } from '../voice/voice'
 import { Bar, Btn, Card, Note, Page } from '../ui/kit'
 import { Md } from '../ui/Md'
 import { Exercise, SpeakEx, WriteEx, type ExResult } from '../ui/Exercise'
-import { WordText, saveWord } from '../ui/words'
+import { WordText, saveWord, wordId, wordsAutoDefault, wordsAutoKey } from '../ui/words'
 import { FavButton, exportMd } from './Cheatsheets'
 
 export const PASS = 0.7
@@ -236,22 +237,33 @@ function WordsSection({ lesson, st, mark }: { lesson: CourseLesson; st: LessonSt
   const [hide, setHide] = useState(false)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const added = st.answers['__words'] !== undefined
+  const autoSetting = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang])
+  const inDict = useLiveQuery(async () => new Set((await db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray()).map((w) => w.id)), [lang], new Set<string>())
+  const lemmaOf = (v: CourseLesson['words'][number]['items'][number]) => v.w.replace(/,.*$/, '').trim()
+  const addOne = (v: CourseLesson['words'][number]['items'][number], source: 'lesson' | 'manual') =>
+    saveWord(lang, { lemma: lemmaOf(v), pos: v.pos, translit: v.translit, senses: [{ id: 's1', meaning: v.tr, frequent: true, register: v.note, examples: v.ex ? [{ t: v.ex, tr: v.exTr ?? '' }] : [] }] }, source, [`${cefrLabel(lesson.level)} · урок ${lesson.n}`])
+  const all = lesson.words.flatMap((g) => g.items)
+  const missing = all.filter((v) => !inDict.has(wordId(lang, lemmaOf(v))))
   useEffect(() => {
-    if (added) return
+    if (added || autoSetting !== true) return
     ;(async () => {
-      for (const g of lesson.words) for (const v of g.items) {
-        const lemma = v.w.replace(/,.*$/, '').trim()
-        await saveWord(lang, { lemma, pos: v.pos, translit: v.translit, senses: [{ id: 's1', meaning: v.tr, frequent: true, register: v.note, examples: v.ex ? [{ t: v.ex, tr: v.exTr ?? '' }] : [] }] }, 'lesson', [`${cefrLabel(lesson.level)} · урок ${lesson.n}`])
-      }
+      for (const v of all) await addOne(v, 'lesson')
       await mark({ __words: { ok: 1, given: String(Date.now()) } })
     })().catch(() => {})
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoSetting]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <div className="flex items-center gap-2">
         <label className="flex flex-1 items-center gap-2 text-sm"><input type="checkbox" checked={hide} onChange={(e) => { setHide(e.target.checked); setOpen({}) }} /> Проверить себя: скрыть перевод</label>
         <Btn variant="ghost" className="!px-3 !py-1 text-sm" onClick={async () => { for (const g of lesson.words) for (const v of g.items) await speak(v.w.replace(/,.*$/, ''), lang) }}>▶︎ Все</Btn>
       </div>
+      <Card className="flex items-center gap-3 !py-2.5">
+        <span className="min-w-0 flex-1 text-sm">
+          {missing.length ? <>В словаре для повторения {all.length - missing.length} из {all.length}. Нажми <b>+</b> у слова, чтобы добавить.</> : <>Все слова урока в словаре и в повторении ✓</>}
+          <label className="mt-1 flex items-center gap-2 text-xs text-mute"><input type="checkbox" checked={autoSetting === true} onChange={(e) => setSetting(wordsAutoKey(lang), e.target.checked)} /> добавлять слова уроков автоматически</label>
+        </span>
+        {!!missing.length && <Btn variant="ghost" className="!px-3 !py-1 text-sm" onClick={async () => { for (const v of missing) await addOne(v, 'manual') }}>+ Все</Btn>}
+      </Card>
       {lesson.words.map((g, gi) => (
         <Card key={gi} className="!p-0">
           <p className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-mute">{g.title}</p>
@@ -267,6 +279,9 @@ function WordsSection({ lesson, st, mark }: { lesson: CourseLesson; st: LessonSt
                     {v.translit && <p className="text-sm italic text-mute">{v.translit}</p>}
                     {shown ? <p className="text-mute">{v.tr}{v.note ? <span className="text-xs"> · {v.note}</span> : null}</p> : <p className="text-sm text-accent">показать перевод</p>}
                   </button>
+                  {inDict.has(wordId(lang, lemmaOf(v)))
+                    ? <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-good/15 text-good" title="В словаре">✓</span>
+                    : <button onClick={() => addOne(v, 'manual')} className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-lg leading-none text-paper" aria-label="Добавить в словарь">+</button>}
                 </div>
               )
             })}

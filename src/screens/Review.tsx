@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useApp, useSession } from '../core/app'
-import { db, type StoredCard, type Word } from '../core/db'
+import { db, getSetting, setSetting, type StoredCard, type Word } from '../core/db'
 import type { Lang } from '../core/types'
 import { LANG_META } from '../content/languages'
 import { gradeText } from '../learning/grading'
@@ -46,6 +46,9 @@ export default function Review() {
   useEffect(() => { const l = sp.get('lang') as Lang | null; if (l) setLang(l) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const cards = useLiveQuery(() => db.cards.where('lang').equals(lang).filter((c) => !c.deleted).toArray(), [lang], [])
   const [session, setSession] = useState<StoredCard[] | null>(null)
+  const [sessionKind, setSessionKind] = useState<SetKey>('today')
+  const doneDay = useLiveQuery(() => getSetting<string>(`cardsDone:${lang}`, ''), [lang], '')
+  const doneToday = doneDay === new Date().toDateString()
   const todayN = useLiveQuery(() => todayQueue(lang, cards).then((q) => q.total), [lang, cards], 0)
 
   const start = async (k: SetKey) => {
@@ -55,18 +58,20 @@ export default function Review() {
       const q = await todayQueue(lang, cards)
       pick = [...q.reviews.slice(0, 120), ...q.newCards.slice(0, q.freshCount)]
     }
+    setSessionKind(k)
     setSession(interleave(pick.slice(0, 150)))
   }
   useEffect(() => { if (sp.get('start') && cards.length && !session) start('today') }, [cards.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (session) return <ReviewSession lang={lang} queue={session} onExit={() => setSession(null)} />
+  if (session) return <ReviewSession lang={lang} queue={session} onExit={() => setSession(null)} onFinish={sessionKind === 'today' ? () => setSetting(`cardsDone:${lang}`, new Date().toDateString()) : undefined} />
   const t = Date.now()
   return (
     <>
       <Header title="Повторение" sub="FSRS · интервальные повторения" right={<LangSwitch />} />
       <Page className="space-y-3">
         {!cards.length && <Empty title="Карточек пока нет" text="Слова попадают сюда из уроков, текстов и словаря. Каждое слово тренируется отдельно: узнавание, воспроизведение, на слух и в контексте." />}
-        {!!cards.length && <Btn className="w-full" disabled={!todayN} onClick={() => start('today')}>Повторить сегодняшнее</Btn>}
+        {doneToday && <Note tone="good">Сегодняшнее повторение пройдено ✓{todayN ? ` Ещё ${todayN} карт. можно повторить сейчас — по желанию.` : ''}</Note>}
+        {!!cards.length && <Btn className="w-full" variant={doneToday ? 'ghost' : undefined} disabled={!todayN} onClick={() => start('today')}>{doneToday ? 'Повторить ещё' : 'Повторить сегодняшнее'}</Btn>}
         <div className="grid grid-cols-2 gap-2">
           {SETS.map((s) => {
             const n = s.k === 'today' ? todayN : cards.filter((c) => inSet(c, s.k, t)).length
@@ -94,11 +99,13 @@ function interleave(cards: StoredCard[]) {
   return out
 }
 
-function ReviewSession({ lang, queue, onExit }: { lang: L; queue: StoredCard[]; onExit: () => void }) {
+function ReviewSession({ lang, queue, onExit, onFinish }: { lang: L; queue: StoredCard[]; onExit: () => void; onFinish?: () => void }) {
   useSession(lang, 'review')
   const words = useLiveQuery(() => db.words.where('lang').equals(lang).toArray(), [lang], [])
   const [i, setI] = useState(0)
   const [stats, setStats] = useState({ ok: 0, n: 0 })
+  const finished = !!words.length && i >= queue.length
+  useEffect(() => { if (finished) onFinish?.() }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!words.length) return null
   if (i >= queue.length) {
     return (

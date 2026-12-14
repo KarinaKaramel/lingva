@@ -185,7 +185,7 @@ function AddAllWords({ lesson }: { lesson: Lesson }) {
     <Btn variant="soft" onClick={async () => {
       for (const v of lesson.vocab) {
         const lemma = v.w.replace(/,.*$/, '').trim()
-        await saveWord(lesson.lang, { lemma, pos: v.pos, translit: v.translit, senses: [{ id: 's1', meaning: v.tr, frequent: true, register: v.note, examples: v.ex ? [{ t: v.ex, tr: v.exTr ?? '' }] : [] }] }, 'lesson', [topicById(lesson.topicId)?.title ?? 'урок'])
+        await saveWord(lesson.lang, { lemma, pos: v.pos, translit: v.translit, senses: [{ id: 's1', meaning: v.tr, frequent: true, register: v.note, examples: v.ex ? [{ t: v.ex, tr: v.exTr ?? '' }] : [] }] }, 'manual', [topicById(lesson.topicId)?.title ?? 'урок'])
       }
       setN(lesson.vocab.length)
     }}>Добавить все слова в повторение</Btn>

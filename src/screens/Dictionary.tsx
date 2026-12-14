@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useApp } from '../core/app'
-import { db, now, type Word } from '../core/db'
+import { db, getSetting, now, type Word } from '../core/db'
 import { CEFR, cefrLabel } from '../core/types'
 import { LANG_META } from '../content/languages'
 import { aiAvailable } from '../ai/client'
@@ -9,12 +9,14 @@ import { MODE_LABEL, retrievability } from '../learning/srs'
 import { downloadJson } from '../core/sync'
 import { Btn, Card, Empty, Header, Note, Page, Pill, Seg, Sheet } from '../ui/kit'
 import { LangSwitch } from '../ui/LangSwitch'
-import { ManualWord, WordEntryView, WordSheet, saveWord } from '../ui/words'
+import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey } from '../ui/words'
 
 export default function Dictionary() {
   const { lang } = useApp()
   const words = useLiveQuery(() => db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray(), [lang], [])
   const [q, setQ] = useState('')
+  const autoWords = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang], true)
+  const autoAdded = words.filter((w) => w.source === 'lesson').length
   const [tag, setTag] = useState('')
   const [level, setLevel] = useState('')
   const [pos, setPos] = useState('')
@@ -51,6 +53,12 @@ export default function Dictionary() {
           <Btn variant="ghost" onClick={() => setAdding('import')}>Импорт списка</Btn>
           {!!words.length && <><Btn variant="ghost" onClick={exportCsv}>CSV</Btn><Btn variant="ghost" onClick={() => downloadJson(words, `словарь-${lang}.json`)}>JSON</Btn></>}
         </div>
+        {!autoWords && autoAdded > 0 && (
+          <Note>
+            {autoAdded} слов попали сюда из уроков автоматически. Теперь слова уроков добавляешь ты — кнопкой «+» у слова.{' '}
+            <button className="underline" onClick={async () => { if (window.confirm(`Убрать ${autoAdded} автоматически добавленных слов и их карточки из повторения? Слова, которые ты добавила сама, останутся.`)) await removeAutoLessonWords(lang) }}>Убрать их</button>
+          </Note>
+        )}
         {!list.length && <Empty title={words.length ? 'Ничего не найдено' : 'Словарь пуст'} text="Нажимай на любое слово в уроках и текстах — карточка откроется, и слово можно сохранить." />}
         <Card className="!p-0">
           {list.map((w) => (
