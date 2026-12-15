@@ -58,9 +58,17 @@ export async function saveWord(lang: Lang, entry: WordEntry, source: Word['sourc
   return id
 }
 
+/** How many extra copies of words there are in a list (0 = no duplicates). */
+export function countDuplicates(words: Word[]) {
+  const seen = new Set<string>()
+  let n = 0
+  for (const w of words) { if (w.deleted) continue; const k = `${w.lang}|${normKey(w.lang, w.lemma)}`; if (seen.has(k)) n++; else seen.add(k) }
+  return n
+}
+
 /** Merges duplicates already in the dictionary (kept: the word with the most review progress, else the oldest). */
-export async function dedupeDictionary() {
-  const all = await db.words.filter((w) => !w.deleted).toArray()
+export async function dedupeDictionary(lang?: Lang) {
+  const all = await db.words.filter((w) => !w.deleted && (!lang || w.lang === lang)).toArray()
   const groups = new Map<string, Word[]>()
   for (const w of all) { const k = `${w.lang}|${normKey(w.lang, w.lemma)}`; groups.set(k, [...(groups.get(k) ?? []), w]) }
   let merged = 0

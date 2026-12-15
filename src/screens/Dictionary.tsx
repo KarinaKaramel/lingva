@@ -9,7 +9,7 @@ import { MODE_LABEL, retrievability } from '../learning/srs'
 import { downloadJson } from '../core/sync'
 import { Btn, Card, Empty, Header, Note, Page, Pill, Seg, Sheet } from '../ui/kit'
 import { LangSwitch } from '../ui/LangSwitch'
-import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey, enrichWord, needsEnrich, needsRelated, addRelatedWords } from '../ui/words'
+import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey, enrichWord, needsEnrich, needsRelated, addRelatedWords, countDuplicates, dedupeDictionary } from '../ui/words'
 
 export default function Dictionary() {
   const { lang } = useApp()
@@ -18,6 +18,8 @@ export default function Dictionary() {
   const autoWords = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang], true)
   const autoAdded = words.filter((w) => w.source === 'lesson').length
   const toEnrich = words.filter((w) => needsEnrich(w) || needsRelated(w))
+  const dups = countDuplicates(words)
+  const [dedupMsg, setDedupMsg] = useState('')
   const [enrichLeft, setEnrichLeft] = useState<number | null>(null)
   const [aiOk, setAiOk] = useState(false)
   useEffect(() => { aiAvailable().then(setAiOk) }, [])
@@ -55,6 +57,11 @@ export default function Dictionary() {
         <div className="flex flex-wrap gap-2">
           <Btn onClick={() => setAdding('lookup')}>+ Слово</Btn>
           <Btn variant="ghost" onClick={() => setAdding('import')}>Импорт списка</Btn>
+          {!!words.length && <Btn variant="ghost" disabled={!dups} onClick={async () => {
+            if (!window.confirm(`Объединить ${dups} дубл. в словаре? У каждого слова останется одна запись — та, где есть прогресс повторения (или самая ранняя); подборки объединятся.`)) return
+            const n = await dedupeDictionary(lang)
+            setDedupMsg(n ? `Удалено дубликатов: ${n}` : 'Дубликатов нет')
+          }}>{dups ? `Удалить дубликаты (${dups})` : 'Дубликатов нет'}</Btn>}
           {!!words.length && <><Btn variant="ghost" onClick={exportCsv}>CSV</Btn><Btn variant="ghost" onClick={() => downloadJson(words, `словарь-${lang}.json`)}>JSON</Btn></>}
         </div>
         {toEnrich.length > 0 && aiOk && (
@@ -74,6 +81,7 @@ export default function Dictionary() {
             <button className="underline" onClick={async () => { if (window.confirm(`Убрать ${autoAdded} автоматически добавленных слов и их карточки из повторения? Слова, которые ты добавила сама, останутся.`)) await removeAutoLessonWords(lang) }}>Убрать их</button>
           </Note>
         )}
+        {dedupMsg && <Note tone="good">{dedupMsg}</Note>}
         {!list.length && <Empty title={words.length ? 'Ничего не найдено' : 'Словарь пуст'} text="Нажимай на любое слово в уроках и текстах — карточка откроется, и слово можно сохранить." />}
         <Card className="!p-0">
           {list.map((w) => (
