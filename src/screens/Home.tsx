@@ -86,7 +86,7 @@ export default function Home() {
       {!plan && <p className="text-sm text-mute">Считаю…</p>}
       {plan?.[0] && <PlanDayCard day={plan[0]} />}
       {plan?.[1] && !plan[0].rest && (
-        <p className="mt-2 text-xs text-mute">Завтра: {plan[1].rest ? 'отдых' : plan[1].items.filter((i) => i.kind !== 'cards').map((i) => i.title).join(', ') || 'повторение карточек'}</p>
+        <p className="mt-2 text-xs text-mute">Завтра: {plan[1].rest ? 'отдых' : (() => { const l = plan[1].items.find((i) => i.kind === 'lesson'); return l ? `повторение + новый урок, ${LANG_META[l.lang].name.toLowerCase()} — ${l.title}` : 'повторение' })()}</p>
       )}
 
       {!!recs.length && (

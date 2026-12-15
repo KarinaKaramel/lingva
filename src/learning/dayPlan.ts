@@ -217,6 +217,8 @@ export function buildDayPlan(inp: PlanInput): PlanDay[] {
     let used = items.reduce((a, i) => a + i.minutes, 0)
     const budget = inp.minutesPerDay
     let first = true
+    /** one language gets a new lesson per day; other languages only review */
+    let lessonToday: Lang | undefined
 
     const pickLang = (exclude?: Lang): Lang | undefined => {
       let best: Lang | undefined, bestScore = -1
@@ -238,19 +240,23 @@ export function buildDayPlan(inp: PlanInput): PlanDay[] {
       const u = q[0]
       if (!u) { carry = undefined; if (!langs.some((l) => queues.get(l.lang)!.length)) break; continue }
       const fits = used + u.minutes <= budget + TOLERANCE
+      const firstLesson = u.kind === 'lesson' && !lessonToday
       // the first lesson of the day always goes in (unless the day is already full); then only what fits
-      if (!(fits || (first && budget - used >= 10))) break
+      if (!(fits || ((first || firstLesson) && budget - used >= 10))) break
       q.shift()
       items.push({ key: `${u.id}-${d}`, kind: u.kind, lang, title: u.title, sub: `${LANG_META[lang].name} · ${u.sub}`, minutes: u.minutes, link: u.link })
       used += u.minutes
       first = false
+      if (u.kind === 'lesson') lessonToday = lang
       lastLesson.set(lang, dayStart)
       if (u.newCards) cardState.get(lang)!.backlogNew += u.newCards
       // the next part of this lesson: today if it still fits, otherwise first thing tomorrow
       if (!u.last) { carry = lang; if (q[0] && used + q[0].minutes <= budget + TOLERANCE) continue; break }
       // a course review right after the lesson that completes a block, if it fits
       carry = q[0]?.kind === 'review' ? lang : undefined
-      prevLessonLang = lang
+      if (u.kind === 'lesson') prevLessonLang = lang
+      // after the day's lesson only its course review may follow — no second language
+      if (!carry && lessonToday) break
       if (budget - used < 10) break
     }
     plan.push({ date, rest: false, items, minutes: items.reduce((a, i) => a + i.minutes, 0) })

@@ -35,6 +35,8 @@ describe('day plan', () => {
       const last = lessonsByDay[i].at(-1)!
       if (/часть 1 из 2/.test(last)) expect(lessonsByDay[i + 1][0].split(':').slice(0, 2)).toEqual(last.split(':').slice(0, 2))
     }
+    // one language learns a new lesson per day; every study day has one
+    for (const d of plan) expect(new Set(d.items.filter((i) => i.kind === 'lesson').map((i) => i.lang)).size).toBe(1)
     // all three languages get lessons within the two weeks
     const langs = new Set(plan.flatMap((d) => d.items.filter((i) => i.kind === 'lesson').map((i) => i.lang)))
     expect([...langs].sort()).toEqual(['de', 'es', 'pl'])
