@@ -4,9 +4,14 @@ import { CURRICULA } from '..'
 import { gradeText } from '../../learning/grading'
 import type { Exercise, Lang } from '../../core/types'
 
-const allEx = (l: (typeof COURSES)['en'][number]) => [...l.listen, ...l.grammar.flatMap((g) => g.ex), ...(l.reading?.ex ?? []), ...l.check]
+const allEx = (l: (typeof COURSES)['en'][number]) => [...l.listen, ...l.grammar.flatMap((g) => g.ex), ...(l.reading?.ex ?? []), ...(l.live?.ex ?? []), ...l.check]
 
 describe('textbook course content', () => {
+  it('live-language blocks are attached to the planned lessons', () => {
+    const withLive = Object.values(COURSES).flat().filter((l) => l.live).map((l) => l.id)
+    expect(withLive.length).toBe(25)
+  })
+
   for (const lang of Object.keys(COURSES) as Lang[]) {
     const lessons = COURSES[lang]
     it(`${lang}: lessons are complete and consistent`, () => {
@@ -24,6 +29,11 @@ describe('textbook course content', () => {
         for (const c of l.covers) expect(CURRICULA[lang].topics.some((t) => t.id === c), `${l.id} covers ${c}`).toBe(true)
         for (const w of l.words.flatMap((g) => g.items)) expect(w.w && w.tr, `${l.id} word ${w.w}`).toBeTruthy()
         for (const d of l.dialogue.lines) expect(d.who && d.t && d.tr, `${l.id} line ${d.t}`).toBeTruthy()
+        if (l.live) {
+          expect(l.live.items.length, `${l.id} live items`).toBeGreaterThanOrEqual(6)
+          expect(l.live.ex.length, `${l.id} live ex`).toBeGreaterThanOrEqual(3)
+          for (const w of l.live.items) expect(w.w && w.tr && !w.tr.includes('||'), `${l.id} live ${w.w}`).toBeTruthy()
+        }
         for (const e of allEx(l)) {
           expect(ids.has(e.id), e.id).toBe(false)
           ids.add(e.id)

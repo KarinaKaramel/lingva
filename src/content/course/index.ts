@@ -10,6 +10,8 @@ import { plA1 } from './pl'
 import { plA2 } from './pl-a2'
 import { arA1 } from './ar'
 import { arKitab1 } from './ar-a1'
+import { LIVE } from './live'
+import type { Exercise } from '../../core/types'
 
 export type { CourseLesson } from './build'
 
@@ -29,6 +31,12 @@ export const COURSE_BOOKS: Record<Lang, Partial<Record<Cefr, string>>> = {
 }
 
 const ALL = Object.values(COURSES).flat()
+
+// «Живой язык» blocks are written separately and attached to their lessons
+for (const l of ALL) {
+  const live = LIVE[l.id]
+  if (live) l.live = { intro: live.intro, items: live.items, ex: live.ex.map((x, i) => ({ ...x, id: `${l.id}.v${i + 1}` }) as Exercise) }
+}
 export const courseLessonById = (id: string) => ALL.find((l) => l.id === id)
 export function nextCourseLesson(l: CourseLesson) {
   const list = COURSES[l.lang]

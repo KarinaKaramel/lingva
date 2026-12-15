@@ -242,7 +242,9 @@ export function buildDayPlan(inp: PlanInput): PlanDay[] {
       const fits = used + u.minutes <= budget + TOLERANCE
       const firstLesson = u.kind === 'lesson' && !lessonToday
       // the first lesson of the day always goes in (unless the day is already full); then only what fits
-      if (!(fits || ((first || firstLesson) && budget - used >= 10))) break
+      // the day's first course item always goes in; the day's new lesson also does if it overruns by at most a quarter of an hour
+      const forced = (first && budget - used >= 10) || (firstLesson && used + u.minutes <= budget + 15)
+      if (!(fits || forced)) break
       q.shift()
       items.push({ key: `${u.id}-${d}`, kind: u.kind, lang, title: u.title, sub: `${LANG_META[lang].name} · ${u.sub}`, minutes: u.minutes, link: u.link })
       used += u.minutes

@@ -225,6 +225,12 @@ function SectionView({ sec, lesson, st, answer, reset, mark, goNext }: { sec: Se
         </Card>
       )
     case 'culture': return <Card><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-mute">Страна и люди</p><Md text={lesson.culture!} /></Card>
+    case 'live': return (
+      <>
+        <LiveSection lesson={lesson} />
+        <ExerciseSet title="Проверь себя: живой язык" items={lesson.live!.ex} lesson={lesson} st={st} topicId={topic} answer={answer} reset={reset} />
+      </>
+    )
     case 'speak': return <SpeakWrite lesson={lesson} />
     case 'check': return <CheckSection lesson={lesson} st={st} answer={answer} reset={reset} mark={mark} goNext={goNext} />
     case 'finish': return <FinishSection lesson={lesson} st={st} />
@@ -411,3 +417,40 @@ function FinishSection({ lesson, st }: { lesson: CourseLesson; st: LessonState }
 }
 
 export type { Lang }
+
+/** «Живой язык»: phrasal verbs, colloquial and modern words with where people say them; each can go to the dictionary. */
+function LiveSection({ lesson }: { lesson: CourseLesson }) {
+  const lang = lesson.lang
+  const rtl = LANG_META[lang].dir === 'rtl'
+  const live = lesson.live!
+  const inDict = useLiveQuery(async () => new Set((await db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray()).map((w) => w.id)), [lang], new Set<string>())
+  const lemmaOf = (w: string) => w.replace(/^(.+?) \/ .*$/, '$1').trim()
+  return (
+    <Card className="!p-0">
+      <div className="space-y-1 px-4 pt-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-mute">Живой язык</p>
+        <p className="text-sm">{live.intro}</p>
+      </div>
+      <div className="mt-2 divide-y divide-line/70">
+        {live.items.map((v, i) => {
+          const added = inDict.has(wordId(lang, lemmaOf(v.w)))
+          return (
+            <div key={i} className="flex items-start gap-3 px-4 py-2.5">
+              <button onClick={() => speak(lemmaOf(v.w), lang)} className="mt-0.5 rounded-full bg-accent-soft px-2 text-accent" aria-label="Прослушать">▶︎</button>
+              <div className="min-w-0 flex-1">
+                <p dir={rtl ? 'rtl' : undefined} className={rtl ? 'ar text-right text-xl' : 'font-medium'}>{v.w}</p>
+                {v.translit && <p className="text-sm italic text-mute">{v.translit}</p>}
+                <p className="text-mute">{v.tr}</p>
+                {v.note && <span className="mt-1 inline-block rounded-full bg-line/60 px-2 py-0.5 text-[11px] text-mute">{v.note}</span>}
+                {v.ex && <p className="mt-1 text-sm"><button className="mr-1 text-accent" onClick={() => speak(v.ex!, lang)}>▶︎</button><span dir={rtl ? 'rtl' : undefined}>{v.ex}</span><span className="block text-xs text-mute">{v.exTr}</span></p>}
+              </div>
+              {added
+                ? <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-good/15 text-good" title="В словаре">✓</span>
+                : <button onClick={() => saveWord(lang, { lemma: lemmaOf(v.w), translit: v.translit, senses: [{ id: 's1', meaning: v.tr, frequent: true, register: v.note, examples: v.ex ? [{ t: v.ex, tr: v.exTr ?? '' }] : [] }] }, 'manual', ['живой язык', `${cefrLabel(lesson.level)} · урок ${lesson.n}`])} className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-lg leading-none text-paper" aria-label="Добавить в словарь">+</button>}
+            </div>
+          )
+        })}
+      </div>
+    </Card>
+  )
+}

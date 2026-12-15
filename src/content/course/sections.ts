@@ -1,6 +1,6 @@
 import type { CourseLesson } from './build'
 
-export type SecKind = 'start' | 'words' | 'dialogue' | 'grammar' | 'phrases' | 'reading' | 'pron' | 'culture' | 'speak' | 'check' | 'finish'
+export type SecKind = 'start' | 'words' | 'dialogue' | 'grammar' | 'phrases' | 'reading' | 'pron' | 'culture' | 'live' | 'speak' | 'check' | 'finish'
 export interface Sec { kind: SecKind; label: string; gi?: number }
 
 /** Sections of a course lesson, in the order the player shows them. */
@@ -11,6 +11,8 @@ export function sectionsOf(l: CourseLesson): Sec[] {
   if (l.reading) s.push({ kind: 'reading', label: 'Чтение' })
   if (l.pron) s.push({ kind: 'pron', label: 'Произношение' })
   if (l.culture) s.push({ kind: 'culture', label: 'Страна и люди' })
+  // after the fixed sections, so lessons already in progress keep their position
+  if (l.live) s.push({ kind: 'live', label: 'Живой язык' })
   s.push({ kind: 'speak', label: 'Говорим и пишем' }, { kind: 'check', label: 'Проверь себя' }, { kind: 'finish', label: 'Итог' })
   return s
 }
@@ -27,6 +29,7 @@ export function sectionMinutes(l: CourseLesson, s: Sec): number {
     case 'reading': return 3 + (l.reading?.ex.length ?? 0) * EX
     case 'pron': return 3
     case 'culture': return 1
+    case 'live': return 3 + (l.live?.ex.length ?? 0) * EX
     case 'speak': return 8
     case 'check': return l.check.length * EX
     case 'finish': return 1

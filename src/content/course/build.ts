@@ -23,6 +23,8 @@ export interface CourseLesson {
   reading?: { title: string; text: string; tr: string; ex: Exercise[] }
   pron?: { md: string; say: string[] }
   culture?: string
+  /** «Живой язык»: phrasal verbs, colloquial and modern words with register notes */
+  live?: { intro: string; items: VocabItem[]; ex: Exercise[] }
   speaking: string[]
   writing: { prompt: string; minWords: number; model?: string }
   check: Exercise[]
@@ -61,7 +63,7 @@ export function D(title: string, ...lines: string[]) {
 /** 'Nice to meet you. = Приятно познакомиться.' */
 export const P = (...rows: string[]) => rows.map((r) => { const eq = r.lastIndexOf(' = '); return { t: r.slice(0, eq).trim(), tr: r.slice(eq + 3).trim() } })
 
-type Draft = Exercise extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never
+export type Draft = Exercise extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never
 const arr = (a: string | string[]) => (Array.isArray(a) ? a : [a])
 const sk = (s?: Skill) => (s ? { skill: s } : {})
 
@@ -109,3 +111,19 @@ export function course(lang: Lang, level: Cefr, drafts: LessonDraft[]): CourseLe
     }
   })
 }
+
+/**
+ * Live-language item: 'hang out = тусоваться // с друзьями || Do you want to hang out tonight? = Хочешь потусить вечером?'
+ */
+export function LV(...rows: string[]): VocabItem[] {
+  return rows.map((r) => {
+    const [head, example] = r.split(' || ')
+    const [v] = W(head)
+    if (example) {
+      const eq = example.lastIndexOf(' = ')
+      return { ...v, ex: example.slice(0, eq).trim(), exTr: example.slice(eq + 3).trim() }
+    }
+    return v
+  })
+}
+export interface LiveDraft { intro: string; items: VocabItem[]; ex: Draft[] }
