@@ -16,7 +16,7 @@ import { speak } from '../voice/voice'
 import { Bar, Btn, Card, Note, Page } from '../ui/kit'
 import { Md } from '../ui/Md'
 import { Exercise, SpeakEx, WriteEx, type ExResult } from '../ui/Exercise'
-import { WordText, saveWord, wordId, wordsAutoDefault, wordsAutoKey } from '../ui/words'
+import { WordText, saveWord, normKey, wordsAutoDefault, wordsAutoKey } from '../ui/words'
 import { FavButton, exportMd } from './Cheatsheets'
 
 export const PASS = 0.7
@@ -244,12 +244,12 @@ function WordsSection({ lesson, st, mark }: { lesson: CourseLesson; st: LessonSt
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const added = st.answers['__words'] !== undefined
   const autoSetting = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang])
-  const inDict = useLiveQuery(async () => new Set((await db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray()).map((w) => w.id)), [lang], new Set<string>())
+  const inDict = useLiveQuery(async () => new Set((await db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray()).map((w) => normKey(lang, w.lemma))), [lang], new Set<string>())
   const lemmaOf = (v: CourseLesson['words'][number]['items'][number]) => v.w.replace(/,.*$/, '').trim()
   const addOne = (v: CourseLesson['words'][number]['items'][number], source: 'lesson' | 'manual') =>
     saveWord(lang, { lemma: lemmaOf(v), pos: v.pos, translit: v.translit, senses: [{ id: 's1', meaning: v.tr, frequent: true, register: v.note, examples: v.ex ? [{ t: v.ex, tr: v.exTr ?? '' }] : [] }] }, source, [`${cefrLabel(lesson.level)} · урок ${lesson.n}`])
   const all = lesson.words.flatMap((g) => g.items)
-  const missing = all.filter((v) => !inDict.has(wordId(lang, lemmaOf(v))))
+  const missing = all.filter((v) => !inDict.has(normKey(lang, lemmaOf(v))))
   useEffect(() => {
     if (added || autoSetting !== true) return
     ;(async () => {
@@ -286,7 +286,7 @@ function WordsSection({ lesson, st, mark }: { lesson: CourseLesson; st: LessonSt
                     {v.translit && <p className="text-sm italic text-mute">{v.translit}</p>}
                     {shown ? <p className="text-mute">{v.tr}{v.note ? <span className="text-xs"> · {v.note}</span> : null}</p> : <p className="text-sm text-accent">показать перевод</p>}
                   </button>
-                  {inDict.has(wordId(lang, lemmaOf(v)))
+                  {inDict.has(normKey(lang, lemmaOf(v)))
                     ? <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-good/15 text-good" title="В словаре">✓</span>
                     : <button onClick={() => addOne(v, 'manual')} className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-lg leading-none text-paper" aria-label="Добавить в словарь">+</button>}
                 </div>
@@ -424,7 +424,7 @@ function LiveSection({ lesson }: { lesson: CourseLesson }) {
   const lang = lesson.lang
   const rtl = LANG_META[lang].dir === 'rtl'
   const live = lesson.live!
-  const inDict = useLiveQuery(async () => new Set((await db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray()).map((w) => w.id)), [lang], new Set<string>())
+  const inDict = useLiveQuery(async () => new Set((await db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray()).map((w) => normKey(lang, w.lemma))), [lang], new Set<string>())
   const lemmaOf = (w: string) => w.replace(/^(.+?) \/ .*$/, '$1').trim()
   return (
     <Card className="!p-0">
@@ -434,7 +434,7 @@ function LiveSection({ lesson }: { lesson: CourseLesson }) {
       </div>
       <div className="mt-2 divide-y divide-line/70">
         {live.items.map((v, i) => {
-          const added = inDict.has(wordId(lang, lemmaOf(v.w)))
+          const added = inDict.has(normKey(lang, lemmaOf(v.w)))
           return (
             <div key={i} className="flex items-start gap-3 px-4 py-2.5">
               <button onClick={() => speak(lemmaOf(v.w), lang)} className="mt-0.5 rounded-full bg-accent-soft px-2 text-accent" aria-label="Прослушать">▶︎</button>

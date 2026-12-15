@@ -11,14 +11,14 @@ vi.mock('../ai/prompts', () => ({
       { id: 's3', meaning: 'лексика', frequent: false, register: 'редк.' },
     ],
     synonyms: [{ w: 'لِسان', diff: 'язык как орган и как речь' }],
-    family: ['لُغَوِيّ (лингвистический)', 'لُغات (языки, мн. ч.)'],
+    family: ['لُغَوِيّ (лингвистический)', 'لُغات (языки, мн. ч.)', 'كِتاب (книга)'],
     antonyms: [],
     idioms: [{ t: 'اللُّغة الأُمّ', tr: 'родной язык' }],
   }),
 }))
 
 import { db } from '../core/db'
-import { enrichWord, needsEnrich, saveWord, wordId } from './words'
+import { dedupeDictionary, enrichWord, needsEnrich, normKey, saveWord, wordId } from './words'
 
 describe('lesson words get the full dictionary card', () => {
   test('keeps the lesson meaning first and adds other meanings, forms, synonyms', async () => {
@@ -46,5 +46,34 @@ describe('lesson words get the full dictionary card', () => {
     expect(cards.map((c) => c.mode).sort()).toEqual(['recall', 'recognize'])
     expect((await db.words.get(id))!.entry.relatedAdded).toBe(true)
     expect(needsEnrich(rel[0])).toBe(false)
+  })
+
+  test('the same word is never added twice', async () => {
+    await saveWord('ar', { lemma: 'قَرِيب', senses: [{ id: 's1', meaning: 'близкий', frequent: true }] }, 'manual', ['a'])
+    const again = await saveWord('ar', { lemma: 'قريب', senses: [{ id: 's1', meaning: 'близко', frequent: true }] }, 'lesson', ['b'])
+    const all = (await db.words.where('lang').equals('ar').toArray()).filter((w) => !w.deleted && normKey('ar', w.lemma) === normKey('ar', 'قريب'))
+    expect(all).toHaveLength(1)
+    expect(again).toBe(all[0].id)
+    expect(all[0].tags).toEqual(['a', 'b'])
+    expect(normKey('de', 'der Tisch')).toBe(normKey('de', 'Tisch'))
+    expect(normKey('en', 'to give up')).toBe(normKey('en', 'Give up!'))
+    expect(normKey('es', 'sí')).not.toBe(normKey('es', 'si'))
+  })
+
+  test('words from the card that are taught in lessons are not added', async () => {
+    const rel = await db.words.where('lang').equals('ar').filter((x) => x.entry.fromCard === 'لُغة').toArray()
+    expect(rel.some((x) => normKey('ar', x.lemma) === normKey('ar', 'كتاب'))).toBe(false)
+  })
+
+  test('existing duplicates are merged, progress kept', async () => {
+    const t = Date.now()
+    await db.words.bulkPut([
+      { id: 'en|hello', lang: 'en', lemma: 'hello', entry: { lemma: 'hello', senses: [{ id: 's1', meaning: 'привет' }] }, tags: ['x'], source: 'lesson', createdAt: t, updatedAt: t },
+      { id: 'en|hello!', lang: 'en', lemma: 'Hello!', entry: { lemma: 'Hello!', senses: [{ id: 's1', meaning: 'привет' }] }, tags: ['y'], source: 'manual', createdAt: t + 1, updatedAt: t },
+    ])
+    expect(await dedupeDictionary()).toBe(1)
+    const left = (await db.words.where('lang').equals('en').toArray()).filter((w) => !w.deleted)
+    expect(left.map((w) => w.id)).toEqual(['en|hello'])
+    expect(left[0].tags.sort()).toEqual(['x', 'y'])
   })
 })

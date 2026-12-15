@@ -11,7 +11,7 @@ import { resumeQueue } from './learning/lessonQueue'
 
 registerSW({ immediate: true })
 requestPersistence().catch(() => {})
-recalcDiagnosticsOnce().then(applySelfLevel).then(creditPassedCourseLessons).catch(() => {})
+recalcDiagnosticsOnce().then(applySelfLevel).then(creditPassedCourseLessons).then(() => import('./ui/words').then((m) => m.dedupeDictionary())).catch(() => {})
 resumeQueue().catch(() => {})
 
 createRoot(document.getElementById('root')!).render(

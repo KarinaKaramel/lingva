@@ -7,12 +7,42 @@ import { LANG_META } from '../content/languages'
 import { wordCard } from '../ai/prompts'
 import { aiAvailable } from '../ai/client'
 import { addCardsForWord } from '../learning/srs'
+import { COURSES } from '../content/course'
 import { speak } from '../voice/voice'
 import { Btn, Note, Pill, Sheet, Spinner } from './kit'
 
 export const wordId = (lang: Lang, lemma: string) => `${lang}|${lemma.trim().toLowerCase()}`
 
+const AR_MARKS = /[\u064B-\u065F\u0670\u0640]/g
+/**
+ * Key for «the same word»: case, punctuation, Arabic vowel marks and alef forms, and articles / «to» don't make a new word.
+ * Used to keep the dictionary free of duplicates.
+ */
+export function normKey(lang: Lang, lemma: string) {
+  let s = lemma.normalize('NFC').toLowerCase().replace(/[.,!?¿¡;:«»"“”()…]/g, ' ').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim()
+  if (lang === 'ar') s = s.replace(AR_MARKS, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/^ال(?=\S{3,})/, '')
+  const art: Partial<Record<Lang, RegExp>> = { en: /^(to|a|an|the) (?=\S)/, de: /^(der|die|das) (?=\S)/, es: /^(el|la|los|las|un|una) (?=\S)/ }
+  const re = art[lang]
+  if (re) s = s.replace(re, '')
+  return s
+}
+
+/** A word already in the dictionary that is «the same» as this lemma (see normKey). */
+export async function findDuplicate(lang: Lang, lemma: string) {
+  const k = normKey(lang, lemma)
+  const exact = await db.words.get(wordId(lang, lemma))
+  if (exact && !exact.deleted) return exact
+  return db.words.where('lang').equals(lang).filter((w) => !w.deleted && normKey(lang, w.lemma) === k).first()
+}
+
 export async function saveWord(lang: Lang, entry: WordEntry, source: Word['source'], tags: string[] = []) {
+  // no duplicates: the same word is merged into the existing entry (its meaning, cards and progress stay)
+  const dup = await findDuplicate(lang, entry.lemma)
+  if (dup) {
+    const richer = entry.senses.length > dup.entry.senses.length && entry.aiGenerated && !dup.entry.aiGenerated
+    await db.words.put({ ...dup, tags: [...new Set([...dup.tags, ...tags])], entry: richer ? { ...entry, lemma: dup.entry.lemma, senses: [...dup.entry.senses, ...entry.senses.filter((s) => !dup.entry.senses.some((d) => d.id === s.id))] } : dup.entry, updatedAt: now() })
+    return dup.id
+  }
   const id = wordId(lang, entry.lemma)
   const prev = await db.words.get(id)
   await db.words.put({ id, lang, lemma: entry.lemma, entry, tags: [...new Set([...(prev?.tags ?? []), ...tags])], source, createdAt: prev?.createdAt ?? now(), updatedAt: now(), deleted: false })
@@ -21,9 +51,35 @@ export async function saveWord(lang: Lang, entry: WordEntry, source: Word['sourc
   await addCardsForWord(lang, id, main.map((s) => s.id), ['recognize', 'recall', 'listen', 'context'])
   const extra = senses.filter((s) => !main.includes(s) && s.register !== 'dated').slice(0, 3)
   if (extra.length) await addCardsForWord(lang, id, extra.map((s) => s.id), ['recognize', 'context'])
-  // lesson words have one meaning — complete them with the full card in the background
+  // lesson words have one meaning — complete them with the full card in the background (words from it are added then);
+  // a word with a full card already: add the words from its card
   if (!entry.aiGenerated && (source === 'lesson' || (source === 'manual' && entry.senses.length <= 1))) void enrichInBackground([id])
+  else if (entry.aiGenerated && !entry.fromCard) void relatedInBackground([id])
   return id
+}
+
+/** Merges duplicates already in the dictionary (kept: the word with the most review progress, else the oldest). */
+export async function dedupeDictionary() {
+  const all = await db.words.filter((w) => !w.deleted).toArray()
+  const groups = new Map<string, Word[]>()
+  for (const w of all) { const k = `${w.lang}|${normKey(w.lang, w.lemma)}`; groups.set(k, [...(groups.get(k) ?? []), w]) }
+  let merged = 0
+  for (const g of groups.values()) {
+    if (g.length < 2) continue
+    const reps = new Map<string, number>()
+    for (const w of g) reps.set(w.id, (await db.cards.where('wordId').equals(w.id).filter((c) => !c.deleted).toArray()).reduce((a, c) => a + c.fsrs.reps, 0))
+    const keep = [...g].sort((a, b) => (reps.get(b.id)! - reps.get(a.id)!) || (b.entry.senses.length - a.entry.senses.length) || (a.createdAt - b.createdAt))[0]
+    const t = now()
+    await db.words.put({ ...keep, tags: [...new Set(g.flatMap((w) => w.tags))], updatedAt: t })
+    for (const w of g) {
+      if (w.id === keep.id) continue
+      await db.words.put({ ...w, deleted: true, updatedAt: t })
+      const cs = await db.cards.where('wordId').equals(w.id).toArray()
+      await db.cards.bulkPut(cs.map((c) => ({ ...c, deleted: true, updatedAt: t })))
+      merged++
+    }
+  }
+  return merged
 }
 
 export function dictLinks(lang: Lang, w: string) {
@@ -61,7 +117,7 @@ export function WordText({ text, lang, className = '', unknown = false }: { text
 }
 
 export function WordSheet({ lang, word, context, onClose }: { lang: Lang; word: string; context?: string; onClose: () => void }) {
-  const saved = useLiveQuery(() => db.words.get(wordId(lang, word)), [lang, word])
+  const saved = useLiveQuery(() => findDuplicate(lang, word), [lang, word])
   const [entry, setEntry] = useState<WordEntry | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'noai' | 'error'>('idle')
   const [err, setErr] = useState('')
@@ -213,13 +269,34 @@ export async function enrichWord(id: string): Promise<boolean> {
 /** A word from a lesson that still has only its lesson meaning. */
 export const needsEnrich = (w: Word) => !w.deleted && !w.entry.enriched && !w.entry.aiGenerated && !w.entry.fromCard && w.source !== 'import' && w.entry.senses.length <= 2
 /** An enriched lesson word whose card words are not in the dictionary yet. */
-export const needsRelated = (w: Word) => !w.deleted && !!w.entry.enriched && !w.entry.relatedAdded && !w.entry.fromCard
+export const needsRelated = (w: Word) => !w.deleted && (!!w.entry.enriched || !!w.entry.aiGenerated) && !w.entry.relatedAdded && !w.entry.fromCard
 
 let enrichChain: Promise<unknown> = Promise.resolve()
 /** Completes words one by one in the background (no parallel AI calls). */
 export function enrichInBackground(ids: string[]) {
   for (const id of ids) enrichChain = enrichChain.then(() => enrichWord(id)).catch(() => false)
   return enrichChain
+}
+
+const courseKeys = new Map<Lang, Set<string>>()
+/** Words taught in the course lessons of a language (words and «Живой язык»), as normKeys. */
+export function courseWordKeys(lang: Lang) {
+  let set = courseKeys.get(lang)
+  if (!set) {
+    set = new Set<string>()
+    for (const l of COURSES[lang]) for (const v of [...l.words.flatMap((g) => g.items), ...(l.live?.items ?? [])]) {
+      const base = v.w.replace(/,.*$/, '')
+      for (const part of [base, ...base.split(' / ')]) set.add(normKey(lang, part))
+    }
+    courseKeys.set(lang, set)
+  }
+  return set
+}
+
+let relatedChain: Promise<unknown> = Promise.resolve()
+export function relatedInBackground(ids: string[]) {
+  for (const id of ids) relatedChain = relatedChain.then(() => addRelatedWords(id)).catch(() => 0)
+  return relatedChain
 }
 
 /** 'قَرَّبَ (приближать)' → { w: 'قَرَّبَ', tr: 'приближать' } */
@@ -250,7 +327,8 @@ export async function addRelatedWords(id: string): Promise<number> {
   for (const r of found) {
     if (!r.w || r.w.length > 60) continue
     const rid = wordId(w.lang, r.w)
-    if (rid === id || (await db.words.get(rid))?.deleted === false) continue
+    // not if it's already in the dictionary or will come in a course lesson
+    if (rid === id || courseWordKeys(w.lang).has(normKey(w.lang, r.w)) || (await findDuplicate(w.lang, r.w))) continue
     await db.words.put({
       id: rid, lang: w.lang, lemma: r.w, source: w.source === 'lesson' ? 'lesson' : 'manual',
       entry: { lemma: r.w, fromCard: w.lemma, senses: [{ id: 's1', meaning: r.tr, frequent: true, register: r.note }] },
