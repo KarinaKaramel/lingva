@@ -21,6 +21,8 @@ export async function saveWord(lang: Lang, entry: WordEntry, source: Word['sourc
   await addCardsForWord(lang, id, main.map((s) => s.id), ['recognize', 'recall', 'listen', 'context'])
   const extra = senses.filter((s) => !main.includes(s) && s.register !== 'dated').slice(0, 3)
   if (extra.length) await addCardsForWord(lang, id, extra.map((s) => s.id), ['recognize', 'context'])
+  // lesson words have one meaning — complete them with the full card in the background
+  if (!entry.aiGenerated && (source === 'lesson' || (source === 'manual' && entry.senses.length <= 1))) void enrichInBackground([id])
   return id
 }
 
@@ -178,4 +180,41 @@ export async function removeAutoLessonWords(lang: Lang) {
     await db.cards.bulkPut(cs.map((c) => ({ ...c, deleted: true, updatedAt: t })))
   }
   return ws.length
+}
+
+/**
+ * Lesson words come with one meaning. This completes them with the full dictionary card (like words added by hand):
+ * the lesson meaning stays first (its flashcards keep working), other meanings, forms, examples, synonyms come from the card.
+ */
+export async function enrichWord(id: string): Promise<boolean> {
+  const w = await db.words.get(id)
+  if (!w || w.deleted || w.entry.enriched || w.entry.aiGenerated || !(await aiAvailable())) return false
+  const lessonSenses = w.entry.senses
+  const full = await wordCard(w.lang, w.lemma)
+  const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\s]/gu, '').trim()
+  const known = lessonSenses.map((s) => norm(s.meaning))
+  const extra = full.senses
+    .filter((s) => !known.some((k) => k && (norm(s.meaning).includes(k) || k.includes(norm(s.meaning)))))
+    .map((s, i) => ({ ...s, id: `d${i + 1}` }))
+  // the lesson meaning gets the card's examples/collocations if it had none
+  const first = full.senses.find((s) => known.some((k) => k && (norm(s.meaning).includes(k) || k.includes(norm(s.meaning)))))
+  const senses = lessonSenses.map((s, i) => i === 0 && first ? { ...first, ...s, id: s.id, examples: s.examples?.length ? s.examples : first.examples, collocations: s.collocations ?? first.collocations } : s)
+  const fresh = await db.words.get(id)
+  if (!fresh || fresh.deleted) return false
+  await db.words.put({
+    ...fresh,
+    entry: { ...full, lemma: fresh.entry.lemma, translit: fresh.entry.translit ?? full.translit, pos: fresh.entry.pos ?? full.pos, senses: [...senses, ...extra], enriched: true, aiGenerated: true },
+    updatedAt: now(),
+  })
+  return true
+}
+
+/** A word from a lesson that still has only its lesson meaning. */
+export const needsEnrich = (w: Word) => !w.deleted && !w.entry.enriched && !w.entry.aiGenerated && w.source !== 'import' && w.entry.senses.length <= 2
+
+let enrichChain: Promise<unknown> = Promise.resolve()
+/** Completes words one by one in the background (no parallel AI calls). */
+export function enrichInBackground(ids: string[]) {
+  for (const id of ids) enrichChain = enrichChain.then(() => enrichWord(id)).catch(() => false)
+  return enrichChain
 }

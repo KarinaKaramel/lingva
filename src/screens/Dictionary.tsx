@@ -9,7 +9,7 @@ import { MODE_LABEL, retrievability } from '../learning/srs'
 import { downloadJson } from '../core/sync'
 import { Btn, Card, Empty, Header, Note, Page, Pill, Seg, Sheet } from '../ui/kit'
 import { LangSwitch } from '../ui/LangSwitch'
-import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey } from '../ui/words'
+import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey, enrichWord, needsEnrich } from '../ui/words'
 
 export default function Dictionary() {
   const { lang } = useApp()
@@ -17,6 +17,10 @@ export default function Dictionary() {
   const [q, setQ] = useState('')
   const autoWords = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang], true)
   const autoAdded = words.filter((w) => w.source === 'lesson').length
+  const toEnrich = words.filter(needsEnrich)
+  const [enrichLeft, setEnrichLeft] = useState<number | null>(null)
+  const [aiOk, setAiOk] = useState(false)
+  useEffect(() => { aiAvailable().then(setAiOk) }, [])
   const [tag, setTag] = useState('')
   const [level, setLevel] = useState('')
   const [pos, setPos] = useState('')
@@ -53,6 +57,17 @@ export default function Dictionary() {
           <Btn variant="ghost" onClick={() => setAdding('import')}>Импорт списка</Btn>
           {!!words.length && <><Btn variant="ghost" onClick={exportCsv}>CSV</Btn><Btn variant="ghost" onClick={() => downloadJson(words, `словарь-${lang}.json`)}>JSON</Btn></>}
         </div>
+        {toEnrich.length > 0 && aiOk && (
+          <Note>
+            {toEnrich.length} слов из уроков пока с одним значением.{' '}
+            {enrichLeft !== null ? <span>Дополняю… осталось {enrichLeft}</span> : <button className="underline" onClick={async () => {
+              const ids = toEnrich.map((w) => w.id)
+              setEnrichLeft(ids.length)
+              for (const id of ids) { await enrichWord(id).catch(() => false); setEnrichLeft((n) => (n ?? 1) - 1) }
+              setEnrichLeft(null)
+            }}>Дополнить карточки, как у своих слов</button>}
+          </Note>
+        )}
         {!autoWords && autoAdded > 0 && (
           <Note>
             {autoAdded} слов попали сюда из уроков автоматически. Теперь слова уроков добавляешь ты — кнопкой «+» у слова.{' '}
@@ -79,12 +94,25 @@ export default function Dictionary() {
   )
 }
 
-function WordDetail({ w, onClose }: { w: Word; onClose: () => void }) {
+function WordDetail({ w: initial, onClose }: { w: Word; onClose: () => void }) {
+  const w = useLiveQuery(() => db.words.get(initial.id), [initial.id], initial) ?? initial
   const cards = useLiveQuery(() => db.cards.where('wordId').equals(w.id).filter((c) => !c.deleted).toArray(), [w.id], [])
   const [tags, setTags] = useState(w.tags.join(', '))
+  const [enriching, setEnriching] = useState(false)
+  useEffect(() => {
+    if (!needsEnrich(initial)) return
+    let alive = true
+    aiAvailable().then((ok) => {
+      if (!ok || !alive) return
+      setEnriching(true)
+      enrichWord(initial.id).catch(() => false).finally(() => { if (alive) setEnriching(false) })
+    })
+    return () => { alive = false }
+  }, [initial.id]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Sheet open onClose={onClose} title={w.lemma}>
       <WordEntryView lang={w.lang} e={w.entry} />
+      {enriching && <p className="mt-2 text-sm text-mute">Дополняю карточку: все значения, примеры, формы…</p>}
       <div className="mt-4 space-y-2">
         <p className="text-xs font-semibold uppercase text-mute">Знание по навыкам</p>
         {cards.map((c) => {

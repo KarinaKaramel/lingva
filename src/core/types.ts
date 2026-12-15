@@ -134,4 +134,6 @@ export interface WordEntry {
   regional?: string
   sources?: string[]
   aiGenerated?: boolean
+  /** a lesson word completed with the full dictionary card (all meanings, forms, synonyms…) */
+  enriched?: boolean
 }
