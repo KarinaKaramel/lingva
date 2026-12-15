@@ -9,7 +9,7 @@ import { MODE_LABEL, retrievability } from '../learning/srs'
 import { downloadJson } from '../core/sync'
 import { Btn, Card, Empty, Header, Note, Page, Pill, Seg, Sheet } from '../ui/kit'
 import { LangSwitch } from '../ui/LangSwitch'
-import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey, enrichWord, needsEnrich } from '../ui/words'
+import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, wordsAutoDefault, wordsAutoKey, enrichWord, needsEnrich, needsRelated, addRelatedWords } from '../ui/words'
 
 export default function Dictionary() {
   const { lang } = useApp()
@@ -17,7 +17,7 @@ export default function Dictionary() {
   const [q, setQ] = useState('')
   const autoWords = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang], true)
   const autoAdded = words.filter((w) => w.source === 'lesson').length
-  const toEnrich = words.filter(needsEnrich)
+  const toEnrich = words.filter((w) => needsEnrich(w) || needsRelated(w))
   const [enrichLeft, setEnrichLeft] = useState<number | null>(null)
   const [aiOk, setAiOk] = useState(false)
   useEffect(() => { aiAvailable().then(setAiOk) }, [])
@@ -59,13 +59,13 @@ export default function Dictionary() {
         </div>
         {toEnrich.length > 0 && aiOk && (
           <Note>
-            {toEnrich.length} слов из уроков пока с одним значением.{' '}
+            {toEnrich.length} слов из уроков ещё без полной карточки или без слов из неё.{' '}
             {enrichLeft !== null ? <span>Дополняю… осталось {enrichLeft}</span> : <button className="underline" onClick={async () => {
               const ids = toEnrich.map((w) => w.id)
               setEnrichLeft(ids.length)
-              for (const id of ids) { await enrichWord(id).catch(() => false); setEnrichLeft((n) => (n ?? 1) - 1) }
+              for (const id of ids) { const w = await db.words.get(id); if (w && needsEnrich(w)) await enrichWord(id).catch(() => false); else await addRelatedWords(id).catch(() => 0); setEnrichLeft((n) => (n ?? 1) - 1) }
               setEnrichLeft(null)
-            }}>Дополнить карточки, как у своих слов</button>}
+            }}>Дополнить карточки и добавить слова из них</button>}
           </Note>
         )}
         {!autoWords && autoAdded > 0 && (
@@ -100,7 +100,8 @@ function WordDetail({ w: initial, onClose }: { w: Word; onClose: () => void }) {
   const [tags, setTags] = useState(w.tags.join(', '))
   const [enriching, setEnriching] = useState(false)
   useEffect(() => {
-    if (!needsEnrich(initial)) return
+    const e = initial.entry
+    if (!(needsEnrich(initial) || (e.fromCard && !e.enriched && !e.aiGenerated))) return
     let alive = true
     aiAvailable().then((ok) => {
       if (!ok || !alive) return

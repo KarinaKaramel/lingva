@@ -206,15 +206,60 @@ export async function enrichWord(id: string): Promise<boolean> {
     entry: { ...full, lemma: fresh.entry.lemma, translit: fresh.entry.translit ?? full.translit, pos: fresh.entry.pos ?? full.pos, senses: [...senses, ...extra], enriched: true, aiGenerated: true },
     updatedAt: now(),
   })
+  await addRelatedWords(id)
   return true
 }
 
 /** A word from a lesson that still has only its lesson meaning. */
-export const needsEnrich = (w: Word) => !w.deleted && !w.entry.enriched && !w.entry.aiGenerated && w.source !== 'import' && w.entry.senses.length <= 2
+export const needsEnrich = (w: Word) => !w.deleted && !w.entry.enriched && !w.entry.aiGenerated && !w.entry.fromCard && w.source !== 'import' && w.entry.senses.length <= 2
+/** An enriched lesson word whose card words are not in the dictionary yet. */
+export const needsRelated = (w: Word) => !w.deleted && !!w.entry.enriched && !w.entry.relatedAdded && !w.entry.fromCard
 
 let enrichChain: Promise<unknown> = Promise.resolve()
 /** Completes words one by one in the background (no parallel AI calls). */
 export function enrichInBackground(ids: string[]) {
   for (const id of ids) enrichChain = enrichChain.then(() => enrichWord(id)).catch(() => false)
   return enrichChain
+}
+
+/** 'قَرَّبَ (приближать)' → { w: 'قَرَّبَ', tr: 'приближать' } */
+function splitGloss(x: string): { w: string; tr: string } | null {
+  const m = x.match(/^\s*(.+?)\s*[(（]\s*(.+?)\s*[)）]\s*$/)
+  if (m) return { w: m[1].replace(/^['"«]|['"»]$/g, '').trim(), tr: m[2].trim() }
+  const d = x.split(/\s+[—–-]\s+/)
+  if (d.length >= 2) return { w: d[0].trim(), tr: d.slice(1).join(' — ').trim() }
+  return null
+}
+
+/**
+ * Words from the card of a lesson word (однокоренные, синонимы, антонимы, устойчивые выражения) are learned too:
+ * each goes to the dictionary with a short meaning and two flashcards (узнавание + воспроизведение).
+ */
+export async function addRelatedWords(id: string): Promise<number> {
+  const w = await db.words.get(id)
+  if (!w || w.deleted || w.entry.fromCard || w.entry.relatedAdded) return 0
+  const e = w.entry
+  const main = e.senses[0]?.meaning ?? ''
+  const found: { w: string; tr: string; note: string }[] = []
+  for (const f of e.family ?? []) { const g = splitGloss(f); if (g) found.push({ ...g, note: `однокоренное к ${w.lemma}` }) }
+  for (const a of e.antonyms ?? []) { const g = splitGloss(a); if (g) found.push({ ...g, note: `антоним к ${w.lemma}` }) }
+  for (const s of e.synonyms ?? []) if (s.w && main) found.push({ w: s.w.trim(), tr: `≈ ${main}`, note: s.diff ? `синоним к ${w.lemma}: ${s.diff}` : `синоним к ${w.lemma}` })
+  for (const i of e.idioms ?? []) if (i.t && i.tr) found.push({ w: i.t.trim(), tr: i.tr.trim(), note: `выражение с ${w.lemma}` })
+  let n = 0
+  const t = now()
+  for (const r of found) {
+    if (!r.w || r.w.length > 60) continue
+    const rid = wordId(w.lang, r.w)
+    if (rid === id || (await db.words.get(rid))?.deleted === false) continue
+    await db.words.put({
+      id: rid, lang: w.lang, lemma: r.w, source: w.source === 'lesson' ? 'lesson' : 'manual',
+      entry: { lemma: r.w, fromCard: w.lemma, senses: [{ id: 's1', meaning: r.tr, frequent: true, register: r.note }] },
+      tags: [...new Set([...w.tags, `из карточки: ${w.lemma}`])], createdAt: t, updatedAt: t, deleted: false,
+    })
+    await addCardsForWord(w.lang, rid, ['s1'], ['recognize', 'recall'])
+    n++
+  }
+  const fresh = await db.words.get(id)
+  if (fresh) await db.words.put({ ...fresh, entry: { ...fresh.entry, relatedAdded: true }, updatedAt: now() })
+  return n
 }

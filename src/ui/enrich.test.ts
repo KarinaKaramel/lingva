@@ -11,6 +11,9 @@ vi.mock('../ai/prompts', () => ({
       { id: 's3', meaning: 'лексика', frequent: false, register: 'редк.' },
     ],
     synonyms: [{ w: 'لِسان', diff: 'язык как орган и как речь' }],
+    family: ['لُغَوِيّ (лингвистический)', 'لُغات (языки, мн. ч.)'],
+    antonyms: [],
+    idioms: [{ t: 'اللُّغة الأُمّ', tr: 'родной язык' }],
   }),
 }))
 
@@ -34,5 +37,14 @@ describe('lesson words get the full dictionary card', () => {
     expect(w.entry.translit).toBe('lugha')
     expect(w.tags).toEqual(['Pre-A1 · урок 7'])
     expect(needsEnrich(w)).toBe(false)
+    // words from the card are learned too
+    const rel = await db.words.where('lang').equals('ar').filter((x) => x.entry.fromCard === 'لُغة').toArray()
+    expect(rel.map((x) => x.lemma).sort()).toEqual(['اللُّغة الأُمّ', 'لُغات', 'لُغَوِيّ', 'لِسان'].sort())
+    expect(rel.find((x) => x.lemma === 'لُغَوِيّ')!.entry.senses[0].meaning).toBe('лингвистический')
+    expect(rel.find((x) => x.lemma === 'اللُّغة الأُمّ')!.tags).toContain('из карточки: لُغة')
+    const cards = await db.cards.where('wordId').equals(wordId('ar', 'لُغَوِيّ')).toArray()
+    expect(cards.map((c) => c.mode).sort()).toEqual(['recall', 'recognize'])
+    expect((await db.words.get(id))!.entry.relatedAdded).toBe(true)
+    expect(needsEnrich(rel[0])).toBe(false)
   })
 })

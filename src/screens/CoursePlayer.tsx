@@ -266,6 +266,7 @@ function WordsSection({ lesson, st, mark }: { lesson: CourseLesson; st: LessonSt
       <Card className="flex items-center gap-3 !py-2.5">
         <span className="min-w-0 flex-1 text-sm">
           {missing.length ? <>В словаре для повторения {all.length - missing.length} из {all.length}. Нажми <b>+</b> у слова, чтобы добавить.</> : <>Все слова урока в словаре и в повторении ✓</>}
+          <span className="mt-1 block text-xs text-mute">Вместе со словом в повторение попадут и слова из его карточки: однокоренные, синонимы, антонимы, выражения.</span>
           <label className="mt-1 flex items-center gap-2 text-xs text-mute"><input type="checkbox" checked={autoSetting === true} onChange={(e) => setSetting(wordsAutoKey(lang), e.target.checked)} /> добавлять слова уроков автоматически</label>
         </span>
         {!!missing.length && <Btn variant="ghost" className="!px-3 !py-1 text-sm" onClick={async () => { for (const v of missing) await addOne(v, 'manual') }}>+ Все</Btn>}

@@ -136,4 +136,8 @@ export interface WordEntry {
   aiGenerated?: boolean
   /** a lesson word completed with the full dictionary card (all meanings, forms, synonyms…) */
   enriched?: boolean
+  /** related words from this card (family, synonyms, antonyms, idioms) were added to the dictionary */
+  relatedAdded?: boolean
+  /** this word was taken from another word's card (lemma of that word) */
+  fromCard?: string
 }
