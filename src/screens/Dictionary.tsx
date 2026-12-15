@@ -44,7 +44,7 @@ export default function Dictionary() {
 
   return (
     <>
-      <Header title="Словарь" sub={`${words.length} слов и выражений`} back right={<LangSwitch />} />
+      <Header title="Словарь" sub={`${words.length} слов и выражений`} right={<LangSwitch />} />
       <Page className="space-y-3">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по слову или переводу" className="w-full rounded-xl border border-line bg-card px-3 py-2" dir="auto" />
         <div className="flex flex-wrap gap-2 text-sm">

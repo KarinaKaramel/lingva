@@ -69,7 +69,7 @@ const NAV = [
   { to: '/', label: 'Главная', icon: '◐' },
   { to: '/course', label: 'Учёба', icon: '▤' },
   { to: '/review', label: 'Повторение', icon: '↻' },
-  { to: '/tutor', label: 'Тьютор', icon: '✦' },
+  { to: '/dictionary', label: 'Словарь', icon: 'Аа' },
   { to: '/more', label: 'Ещё', icon: '⋯' },
 ]
 

@@ -38,7 +38,7 @@ export default function Tutor() {
   if (chatId) return <ChatView id={chatId} onBack={() => setChatId(null)} />
   return (
     <>
-      <Header title="AI-тьютор" sub="знает твой уровень, темы и типичные ошибки" right={<LangSwitch />} />
+      <Header title="AI-тьютор" sub="знает твой уровень, темы и типичные ошибки" back right={<LangSwitch />} />
       <Page className="space-y-4">
         {ai === false && <Note tone="warn">AI не подключён. Разверни Cloudflare Worker (инструкция в README, ≈10 минут) и укажи адрес в Настройках → AI и голос.</Note>}
         <div className="grid grid-cols-2 gap-2">
