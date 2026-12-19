@@ -30,6 +30,7 @@ const Resources = lazy(() => import('./screens/Resources'))
 const Compare = lazy(() => import('./screens/Compare'))
 const Analytics = lazy(() => import('./screens/Analytics'))
 const Planner = lazy(() => import('./screens/Planner'))
+const Songs = lazy(() => import('./screens/Songs'))
 const Intensive = lazy(() => import('./screens/Intensive'))
 const Settings = lazy(() => import('./screens/Settings'))
 const More = lazy(() => import('./screens/More'))
@@ -126,6 +127,7 @@ export default function App() {
         <Route path="/compare" element={<Compare />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/planner" element={<Planner />} />
+        <Route path="/songs" element={<Songs />} />
         <Route path="/intensive" element={<Intensive />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/more" element={<More />} />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../core/app'
 import { db, getSetting, now, type Word } from '../core/db'
 import { CEFR, cefrLabel } from '../core/types'
@@ -13,6 +14,7 @@ import { ManualWord, WordEntryView, WordSheet, saveWord, removeAutoLessonWords, 
 
 export default function Dictionary() {
   const { lang } = useApp()
+  const nav = useNavigate()
   const words = useLiveQuery(() => db.words.where('lang').equals(lang).filter((w) => !w.deleted).toArray(), [lang], [])
   const [q, setQ] = useState('')
   const autoWords = useLiveQuery(() => getSetting<boolean>(wordsAutoKey(lang), wordsAutoDefault(lang)), [lang], true)
@@ -57,6 +59,7 @@ export default function Dictionary() {
         <div className="flex flex-wrap gap-2">
           <Btn onClick={() => setAdding('lookup')}>+ Слово</Btn>
           <Btn variant="ghost" onClick={() => setAdding('import')}>Импорт списка</Btn>
+          <Btn variant="ghost" onClick={() => nav('/songs')}>♪ Из песен</Btn>
           {!!words.length && <Btn variant="ghost" disabled={!dups} onClick={async () => {
             if (!window.confirm(`Объединить ${dups} дубл. в словаре? У каждого слова останется одна запись — та, где есть прогресс повторения (или самая ранняя); подборки объединятся.`)) return
             const n = await dedupeDictionary(lang)
